@@ -19,7 +19,13 @@ import zipfile
 
 
 STATE = ".big-beautiful-walk-proton"
-CONFIGS = {"OptiScaler.ini", "BepInEx/config/local.bigwalk.native-dlss.cfg"}
+# Files an uninstall deliberately left in place (edited settings, a loader other plugins
+# need), so a later install recognises them as this mod's instead of as another tool's.
+KEPT = "kept.json"
+PLUGIN_CONFIG = "BepInEx/config/local.bigwalk.native-dlss.cfg"
+CONFIGS = {"OptiScaler.ini", PLUGIN_CONFIG}
+LOADER_FILES = {"winhttp.dll", "doorstop_config.ini", ".doorstop_version"}
+LOADER_PREFIXES = ("BepInEx/core/", "dotnet/")
 ROOT_FILES = {"winhttp.dll", "doorstop_config.ini", ".doorstop_version", "nvngx_dlss.dll", "version.dll", "OptiScaler.ini"}
 PREFIXES = ("BepInEx/core/", "dotnet/", "BepInEx/plugins/BigWalkDLSS/", "BepInEx/BigWalkDLSS/notices/", "OptiScaler/")
 
@@ -152,6 +158,14 @@ def installation_target(value):
     return target
 
 
+def is_loader(target):
+    return target in LOADER_FILES or target.startswith(LOADER_PREFIXES)
+
+
+def valid_identity(value):
+    return isinstance(value, list) and len(value) == 2 and all(type(v) is int and v >= 0 for v in value)
+
+
 def read_manifest(state):
     path = safe_path(state, "manifest.json")
     if not path.exists():
@@ -169,12 +183,46 @@ def read_manifest(state):
         if not isinstance(entry["owned"], bool):
             raise SetupError("Invalid manifest ownership.")
         identity = entry.get("identity")
-        if entry["owned"] and (not isinstance(identity, list) or len(identity) != 2 or
-                               any(type(v) is not int or v < 0 for v in identity)):
+        if entry["owned"] and not valid_identity(identity):
             raise SetupError("Invalid installed-file identity.")
     if data.get("status") not in ("installing", "installed", "removing"):
         raise SetupError("Invalid manifest status.")
     return data
+
+
+def read_kept(state):
+    """Return the files an earlier uninstall kept, keyed by case-folded target."""
+    path = safe_path(state, KEPT)
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != 1 or not isinstance(data.get("files"), list):
+        raise SetupError("Unsupported record of kept files: " + str(path))
+    kept = {}
+    for entry in data["files"]:
+        target = installation_target(entry["target"])
+        check_hash(entry["sha256"])
+        reason = entry.get("reason")
+        if target.casefold() in kept or not (
+                (reason == "settings" and target in CONFIGS) or
+                (reason == "loader" and is_loader(target) and valid_identity(entry.get("identity")))):
+            raise SetupError("Invalid record of kept files: " + str(path))
+        kept[target.casefold()] = entry
+    return kept
+
+
+def save_kept(state, kept):
+    path = safe_path(state, KEPT)
+    if kept:
+        save_json(path, {"schema": 1, "files": kept})
+    elif path.exists():
+        path.unlink()
+        sync_directory(state)
+
+
+def kept_settings(record, actual):
+    """True for settings an earlier uninstall kept and nothing has changed since."""
+    return record is not None and record["reason"] == "settings" and record["sha256"] == actual
 
 
 def verify_package(package):
@@ -314,6 +362,7 @@ def launch_options(gpu):
 def remove_owned(game, state, manifest):
     # Preflight everything before deleting any file. Never remove changed binaries.
     remove = []
+    kept = []
     plugin_root = safe_path(game, "BepInEx/plugins")
     patcher_root = safe_path(game, "BepInEx/patchers")
     ours = {"BigWalkDLSS.dll", "BigWalkDLSSNative.dll", "BigWalkBridgeNative.dll"}
@@ -326,10 +375,24 @@ def remove_owned(game, state, manifest):
                     shared_loader = True
     for entry in manifest["files"]:
         if not entry["owned"]:
+            # Settings reused from an earlier installation stay in place and stay recognised.
+            if entry["target"] in CONFIGS:
+                with contextlib.suppress(SetupError):
+                    actual = digest(safe_path(game, entry["target"]))
+                    if actual is not None:
+                        kept.append({"target": entry["target"], "sha256": actual, "reason": "settings"})
             continue
-        if shared_loader and (entry["target"].startswith(("BepInEx/core/", "dotnet/")) or
-                              entry["target"] in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version")):
+        if shared_loader and is_loader(entry["target"]):
             print("Keeping loader needed by other plugins: " + entry["target"])
+            # Ownership resumes on reinstall only for the very file installed here.
+            with contextlib.suppress(SetupError):
+                path = safe_path(game, entry["target"])
+                actual = digest(path)
+                if actual == entry["sha256"]:
+                    info = path.stat()
+                    if [info.st_dev, info.st_ino] == entry["identity"]:
+                        kept.append({"target": entry["target"], "sha256": actual,
+                                     "identity": entry["identity"], "reason": "loader"})
             continue
         path = safe_path(game, entry["target"])
         actual = digest(path)
@@ -339,6 +402,7 @@ def remove_owned(game, state, manifest):
         if actual != entry["sha256"] or [info.st_dev, info.st_ino] != entry["identity"]:
             if entry["target"] in CONFIGS:
                 print("Keeping edited settings: " + entry["target"])
+                kept.append({"target": entry["target"], "sha256": actual, "reason": "settings"})
                 continue
             raise SetupError("Installed file changed; preserved for inspection: " + entry["target"])
         remove.append(path)
@@ -354,6 +418,8 @@ def remove_owned(game, state, manifest):
             raise SetupError("File changed during removal: " + str(path))
         path.unlink()
         sync_directory(path.parent)
+    # Record what stays before the manifest goes; recover recomputes it from the manifest.
+    save_kept(state, kept)
     safe_path(state, "manifest.json").unlink()
     sync_directory(state)
 
@@ -364,11 +430,16 @@ def run(args, package, process_check=assert_closed):
         if args.action == "diagnose":
             if not manifest:
                 print("No Proton installation is recorded.")
+                for record in read_kept(state).values():
+                    print("Kept by an earlier uninstall: " + record["target"])
                 return
             problems = []
             for entry in manifest["files"]:
                 actual = digest(safe_path(game, entry["target"]))
                 if actual != entry["sha256"]:
+                    if actual is not None and entry["target"] in CONFIGS:
+                        print("Edited settings preserved: " + entry["target"])
+                        continue
                     problems.append(entry["target"])
             print("State: " + manifest["status"] + "; GPU path: " + manifest["gpu"])
             print("Steam launch options: " + launch_options(manifest["gpu"]))
@@ -388,26 +459,67 @@ def run(args, package, process_check=assert_closed):
             return
         if manifest:
             raise SetupError("An installation is already recorded. Diagnose it, or uninstall/recover before installing again.")
+        kept = read_kept(state)
         # Proxy collisions can load before BepInEx and break the game even if not
-        # included in this GPU path. Do not repurpose an existing injector/config.
+        # included in this GPU path. Do not repurpose an existing injector/config;
+        # only settings this installer itself kept at uninstall are recognised.
         for name in ("dxgi.dll", "version.dll", "OptiScaler.ini", "nvngx_dlssnr.dll"):
-            if safe_path(game, name).exists():
-                raise SetupError("Existing injector/configuration must be handled by its installer: " + name)
+            path = safe_path(game, name)
+            if path.exists():
+                if name in CONFIGS and kept_settings(kept.get(name.casefold()), digest(path)):
+                    continue
+                hint = ""
+                if name in CONFIGS:
+                    hint = (". An earlier Big Beautiful Walk uninstall did not record it, or it changed since; "
+                            "if it holds your settings, move it out of the game folder to install fresh defaults")
+                raise SetupError("Existing injector/configuration must be handled by its installer: " + name + hint)
         with tempfile.TemporaryDirectory(prefix="stage-", dir=state) as staging:
             items = prepare(package, Path(staging), args.gpu, args.dependencies)
             entries = []
+            adopted = set()
             for item in items:
-                actual = digest(safe_path(game, item["target"]))
-                if actual is not None and actual != item["sha256"]:
-                    raise SetupError("Existing file differs; no game files replaced: " + item["target"])
-                info = item["source"].stat()
-                entries.append({"target": item["target"], "sha256": item["sha256"], "owned": actual is None,
-                                "identity": [info.st_dev, info.st_ino] if actual is None else None})
-            manifest = {"schema": 1, "gpu": args.gpu, "status": "installing", "files": entries}
+                target = item["target"]
+                path = safe_path(game, target)
+                actual = digest(path)
+                record = kept.pop(target.casefold(), None)
+                if actual is None:
+                    info = item["source"].stat()
+                    entries.append({"target": target, "sha256": item["sha256"], "owned": True,
+                                    "identity": [info.st_dev, info.st_ino]})
+                elif target in CONFIGS:
+                    # Existing settings are never replaced; they are reused and stay unowned.
+                    # Only the plugin writes its own file. OptiScaler.ini passed the check above.
+                    if target != PLUGIN_CONFIG and not kept_settings(record, actual):
+                        raise SetupError("Existing injector/configuration must be handled by its installer: " + target)
+                    entries.append({"target": target, "sha256": actual, "owned": False, "identity": None})
+                elif actual != item["sha256"]:
+                    raise SetupError("Existing file differs; no game files replaced: " + target)
+                elif (record and record["reason"] == "loader" and record["sha256"] == actual and
+                      [path.stat().st_dev, path.stat().st_ino] == record["identity"]):
+                    # The loader an uninstall kept for other plugins: ownership resumes.
+                    entries.append({"target": target, "sha256": actual, "owned": True,
+                                    "identity": record["identity"]})
+                    adopted.add(target)
+                else:
+                    entries.append({"target": target, "sha256": actual, "owned": False, "identity": None})
+            # Kept files this release does not install (OptiScaler.ini after switching to the
+            # NVIDIA path) stay recorded while unchanged, so a later uninstall keeps them too.
+            carried = []
+            for record in kept.values():
+                path = safe_path(game, record["target"])
+                actual = digest(path)
+                if actual is None or actual != record["sha256"]:
+                    continue
+                if record["reason"] == "settings":
+                    carried.append({"target": record["target"], "sha256": actual, "owned": False, "identity": None})
+                elif [path.stat().st_dev, path.stat().st_ino] == record["identity"]:
+                    carried.append({"target": record["target"], "sha256": actual, "owned": True,
+                                    "identity": record["identity"]})
+            manifest = {"schema": 1, "gpu": args.gpu, "status": "installing", "files": entries + carried}
             process_check()
             save_json(safe_path(state, "manifest.json"), manifest)
             for item, entry in zip(items, entries):
-                if not entry["owned"]:
+                if not entry["owned"] or entry["target"] in adopted:
                     continue
                 process_check()
                 target = safe_path(game, item["target"])
@@ -421,11 +533,13 @@ def run(args, package, process_check=assert_closed):
                 # refuses an existing destination. Never truncate another mod.
                 os.link(item["source"], target)
                 sync_directory(target.parent)
-            for entry in entries:
+            for entry in manifest["files"]:
                 if digest(safe_path(game, entry["target"])) != entry["sha256"]:
                     raise SetupError("Installed/reused file changed during installation: " + entry["target"])
             manifest["status"] = "installed"
             save_json(safe_path(state, "manifest.json"), manifest)
+            # The manifest now records every kept file; an uninstall records them again.
+            save_kept(state, [])
         print("Experimental Proton installation complete. FG and NR are not installed/enabled.")
         print("Steam launch options: " + launch_options(args.gpu))
         print("Merge this DLL override with existing launch options; do not discard them.")

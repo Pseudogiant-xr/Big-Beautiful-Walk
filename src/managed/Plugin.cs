@@ -40,7 +40,7 @@ public sealed class Plugin : BasePlugin
     private static string _nativeUnavailable = "Upscaler unavailable — run Setup or check the log";
     internal static string RendererStatus => !Compatible ? SupportMessage : !NativeLoaded ? _nativeUnavailable :
         !Enabled.Value ? "Game renderer active" : UnityEngine.XR.XRSettings.enabled ? "VR session — reconstruction disabled" :
-        _faulted || Native.Status() < 0 ? "Upscaling stopped — retry or select another quality mode" :
+        _faulted || Native.Status() < 0 ? "Upscaling stopped — use Retry upscaler, or turn the upscaler off and on in Home" :
         ProbeOnly.Value ? "Diagnostic mode — reconstruction is off" : Bypass.Value ? "Comparison mode — basic scaling" :
         Native.Status() == 2 && Time.frameCount - _lastHookFrame < 120
             ? UpscalingPresentation.ActiveStatus(BridgeSettings.RunningBackend, QualityMode.Value) : "Waiting for a scene";
@@ -445,15 +445,28 @@ public sealed class Plugin : BasePlugin
         Instance.Log.LogInfo("Original runtime graphics settings restored.");
     }
 
+    // Setting changes (far clip, quality, model preset) only discard temporal history. A stopped
+    // upscaler restarts only on a deliberate Retry upscaler or on turning the upscaler back on.
+    internal static void BumpHistory() => _historyEpoch++;
+
     internal static void RetryUpscaler()
     {
         _stockFaulted = false;
-        ResetHistory();
+        BumpHistory();
+        RetryNative();
     }
 
-    internal static void ResetHistory()
+    // The Home toggles. Turning on is a re-enable and retries a stopped upscaler; stock-effect
+    // faults stay latched until Retry upscaler, F7 or restart, as their log message states.
+    internal static void SetEnabled(bool value)
     {
-        _historyEpoch++;
+        Enabled.Value = value;
+        BumpHistory();
+        if (value) RetryNative();
+    }
+
+    private static void RetryNative()
+    {
         if (NativeLoaded && (_faulted || Native.Status() < 0))
         {
             Native.RequestRetry();

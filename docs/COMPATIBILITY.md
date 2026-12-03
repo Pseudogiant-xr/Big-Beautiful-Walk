@@ -19,6 +19,8 @@ Big Beautiful Walk 0.7 has been tested on one PC:
 
 Frame pacing and other machines have not been tested.
 
+The installer now pins newer runtimes than the public-installer versions tested above: DLSS SR 310.9.16, Streamline 2.14.16 (FG 310.9.16), OptiScaler-DLSS5 1.3.0 and AMD FSR SDK 2.4.0. These pins have passed installer hash checks but have not yet been tested in game. The prototype's 310.9.16 files came from a pre-existing setup, not from these official downloads, and were never compared byte for byte with them. The results on this page describe the versions named in the table.
+
 ### What was tested
 
 With an existing BepInEx install, the public core's official SR 310.9.1 ran DLSS steadily in the game world. The Home menu and the **Quality** and **Game defaults** choices looked right.

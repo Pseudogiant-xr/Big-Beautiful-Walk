@@ -47,7 +47,7 @@ The installer is deliberately collision-safe:
 - It refuses a game directory managed by the Windows installer; uninstall that copy with Windows Setup before switching installers.
 - If an interrupted transaction is reported, run `recover` before another install or uninstall.
 
-This preview does not update an existing installation in place. Uninstall it before installing another version; differing configurations and injectors need to be handled before reinstalling. Keep the extracted package for diagnosis and removal. Empty directories and installer state/staging directories may remain after removal; they are not active runtime files.
+This preview does not update an existing installation in place. Uninstall it before installing another version. Uninstall records the settings files and shared loader it kept, and the next install reuses them instead of refusing them. A configuration or injector that another tool installed still has to be handled by that tool before reinstalling. If you uninstalled with an older package that kept an edited `OptiScaler.ini`, move that file aside to get fresh defaults. Keep the extracted package for diagnosis and removal. Empty directories and installer state/staging directories may remain after removal; they are not active runtime files.
 
 After installation, add the launch option printed by Setup to the game's Steam properties. It will contain one of these DLL override fragments:
 

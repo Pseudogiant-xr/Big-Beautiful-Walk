@@ -129,7 +129,7 @@ namespace BigWalkDLSS
     internal sealed class Plugin
     {
         internal static Plugin Instance = new(); internal Logger Log = new();
-        internal sealed class Logger { internal void LogInfo(string message) { } }
+        internal sealed class Logger { internal void LogInfo(string message) { } internal void LogWarning(string message) { } }
     }
 }
 namespace BepInEx { internal static class Paths { internal static string BepInExRootPath = ""; } }

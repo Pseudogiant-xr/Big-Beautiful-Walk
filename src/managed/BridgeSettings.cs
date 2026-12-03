@@ -7,10 +7,10 @@ namespace BigWalkDLSS;
 
 internal static class BridgeSettings
 {
-    private const string OptiScalerHash = "AD143C5BD6E5FAB4D1ABD8B048C424E9DDCEABF1A864E0E0695C01A0DC82B4C9";
+    private const string OptiScalerHash = "90B813108F8AEA5A0A9335C6B0CD6A8927BDCE438D512C07435F2071209045E9";
     internal static readonly string[] BackendNames = { "DLSS", "FSR 3.1", "XeSS", "FSR 4" };
     private static readonly string[] BackendValues = { "dlss_12", "fsr31", "xess_12", "ffx_12" };
-    private static string _gameRoot = "", _iniPath = "", _backupDirectory = "";
+    private static string _gameRoot = "", _iniPath = "", _backupRoot = "", _backupDirectory = "";
     private static IniSettings? _ini;
     internal static bool Recognized { get; private set; }
     // Rendering GPU vendor, set by Plugin before Initialize. AMD and Intel GPUs run every upscaler through OptiScaler.
@@ -29,7 +29,9 @@ internal static class BridgeSettings
     {
         _gameRoot = Paths.GameRootPath;
         _iniPath = Path.Combine(_gameRoot, "OptiScaler.ini");
-        _backupDirectory = Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS", "config-backups");
+        // Links are rejected below these roots only; a library behind a junction is supported.
+        _backupRoot = Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS");
+        _backupDirectory = Path.Combine(_backupRoot, "config-backups");
         Reload();
         RunningBackend = NextLaunchBackend;
         RunningBackendValue = NextLaunchBackendValue;
@@ -84,7 +86,7 @@ internal static class BridgeSettings
         {
             string proxy = Path.Combine(_gameRoot, "version.dll");
             if (!File.Exists(proxy)) { Message = "DLSS is available. Other renderers need optional OptiScaler support."; return; }
-            IniSettings.RejectReparsePath(proxy);
+            IniSettings.RejectReparsePath(_gameRoot, proxy);
             if (IniSettings.Hash(File.ReadAllBytes(proxy)) != OptiScalerHash)
             { Message = "Renderer switching is unavailable with this installation. See the graphics guide."; NextLaunchBackend = -1; return; }
             Recognized = true;
@@ -121,7 +123,7 @@ internal static class BridgeSettings
 
     private static bool ReadSavedSettings()
     {
-        IniSettings.RejectReparsePath(_iniPath);
+        IniSettings.RejectReparsePath(_gameRoot, _iniPath);
         byte[] bytes = File.ReadAllBytes(_iniPath);
         if (_ini != null && bytes.AsSpan().SequenceEqual(_ini.Original)) return false;
         var next = new IniSettings(bytes);
@@ -147,7 +149,7 @@ internal static class BridgeSettings
         {
             string library = Path.Combine(_gameRoot, "OptiScaler", "libxess.dll");
             if (!File.Exists(library)) return "XeSS needs its Intel runtime. See the graphics guide to install it.";
-            try { IniSettings.RejectReparsePath(library); }
+            try { IniSettings.RejectReparsePath(_gameRoot, library); }
             catch (IOException) { return "XeSS is unavailable with this installation. See the graphics guide."; }
         }
         return "";
@@ -185,7 +187,7 @@ internal static class BridgeSettings
         {
             string path = Path.GetFullPath(Path.Combine(_gameRoot, relativePath));
             if (!path.StartsWith(Path.GetFullPath(_gameRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
-            IniSettings.RejectReparsePath(path);
+            IniSettings.RejectReparsePath(_gameRoot, path);
             return File.Exists(path);
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException) { return false; }
@@ -199,11 +201,11 @@ internal static class BridgeSettings
         try
         {
             string proxy = Path.Combine(_gameRoot, "version.dll");
-            IniSettings.RejectReparsePath(proxy);
+            IniSettings.RejectReparsePath(_gameRoot, proxy);
             if (!File.Exists(proxy) || IniSettings.Hash(File.ReadAllBytes(proxy)) != OptiScalerHash)
                 throw new IOException("Optional proxy changed.");
             byte[] next = _ini.WithValues(changes);
-            IniSettings.SaveAtomic(_iniPath, _ini.Original, next, _backupDirectory);
+            IniSettings.SaveAtomic(_gameRoot, _iniPath, _ini.Original, next, _backupRoot, _backupDirectory);
             _ini = new IniSettings(next);
             Message = "Settings saved. Restart Big Walk to apply bridge changes.";
             return true;

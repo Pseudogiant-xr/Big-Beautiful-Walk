@@ -78,7 +78,11 @@ internal static class AdvancedGraphics
     private static UniversalRenderPipelineAsset? _asset;
     private static Camera? _camera;
     private static int _quality = -1;
-    private static bool _ready, _visible, _dirty, _guiFailed;
+    private static bool _ready, _visible, _dirty, _guiFailed, _fileLogFailed;
+    // A read-only or locked .cfg must not be rewritten every frame; the Save profile button still tries at once.
+    private static readonly RetryBackoff SaveRetry = new(5, 120);
+    // Overrides can fail transiently while scenes load, so LateUpdate keeps trying but logs repeats sparingly.
+    private static readonly FaultGuard LateFaults = new("update", Log, 0);
     private static bool _validateSplits;
     private static float _editedAt, _nextTerrainScan, _nextBridgeRefresh;
     private static int _captureAt = -1;
@@ -100,11 +104,21 @@ internal static class AdvancedGraphics
         _config.SaveOnConfigSet = false;
     }
 
+    // Best-effort: callers log from error handlers and before Close, so a failing append must not throw.
     private static void Log(string message)
     {
         Plugin.Instance.Log.LogInfo("Advanced graphics: " + message);
-        File.AppendAllText(Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS", "advanced.log"),
-            DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message + Environment.NewLine);
+        if (_fileLogFailed) return;
+        try
+        {
+            File.AppendAllText(Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS", "advanced.log"),
+                DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message + Environment.NewLine);
+        }
+        catch (Exception error)
+        {
+            _fileLogFailed = true;
+            Plugin.Instance.Log.LogWarning("Advanced graphics: advanced.log is not writable; using the BepInEx log only. " + error.Message);
+        }
     }
 
     internal static void Update()
@@ -129,7 +143,7 @@ internal static class AdvancedGraphics
             _nextBridgeRefresh = Time.unscaledTime + 1f;
             BridgeSettings.RefreshSavedSettings();
         }
-        if (_dirty && Time.unscaledTime - _editedAt > 1f) Save();
+        if (_dirty && Time.unscaledTime - _editedAt > 1f && SaveRetry.Ready(Time.unscaledTime)) Save();
         if (Plugin.Diagnostics.Value && _visible && _captureAt > 0 && Time.frameCount >= _captureAt)
         {
             _captureAt = -1;
@@ -232,8 +246,9 @@ internal static class AdvancedGraphics
                 }
             }
             if (_visible) BlockInput();
+            LateFaults.Succeeded();
         }
-        catch (Exception error) { Log("update failed: " + error.Message); Close(); }
+        catch (Exception error) { LateFaults.Failed(error, Time.realtimeSinceStartupAsDouble); Close(); }
     }
 
     private static Setting Add(Page page, string key, string label, string help, float min, float max,
@@ -264,7 +279,7 @@ internal static class AdvancedGraphics
         Add(Page.Geometry, "MeshLodThreshold", "Mesh LOD pixel threshold", "Lower values keep small objects more detailed, at a possible frame-rate cost. Only supported objects change.", .1f, 10f,
             () => QualitySettings.meshLodThreshold, v => QualitySettings.meshLodThreshold = v, unit: "px");
         Add(Page.Geometry, "FarClip", "Camera draw distance", "How far the camera can see. Raising it cannot make the game load objects it normally leaves out.", 100, 40000,
-            () => _camera != null ? _camera.farClipPlane : 20000, v => { if (_camera != null) { _camera.farClipPlane = v; Plugin.ResetHistory(); } },
+            () => _camera != null ? _camera.farClipPlane : 20000, v => { if (_camera != null) { _camera.farClipPlane = v; Plugin.BumpHistory(); } },
             Owner.Camera, unit: "m");
         Add(Page.Shadows, "Distance", "Shadow distance", "How far sunlight shadows reach. Longer distances cost more and spread the available shadow detail thinner.", 1, 2000,
             () => _asset!.shadowDistance, v => _asset!.shadowDistance = v, Owner.Pipeline, unit: "m", initialOverride: false,
@@ -469,14 +484,28 @@ internal static class AdvancedGraphics
         Log("panel closed; previous controller maps and cursor restored");
     }
 
-    private static void MarkDirty() { _dirty = true; _editedAt = Time.unscaledTime; _message = "Applying live…"; }
+    private static void MarkDirty() { _dirty = true; _editedAt = Time.unscaledTime; if (!SaveRetry.Failing) _message = "Applying live…"; }
+    // Close calls this from focus loss, quit and error handlers, so an unwritable profile must not throw.
     private static void Save()
     {
-        _config.Save(); _dirty = false; _message = "Profile saved. Overrides will load next time.";
+        try { _config.Save(); }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException)
+        {
+            SaveRetry.Failed(Time.unscaledTime);
+            _message = "Profile could not be saved (read-only or in use). Changes still apply this session.";
+            Log($"profile could not be saved; retrying in {SaveRetry.Delay:0} s: {error.Message}");
+            return;
+        }
+        SaveRetry.Succeeded();
+        _dirty = false; _message = "Profile saved. Overrides will load next time.";
         Log("profile saved");
-        foreach (var setting in Settings)
-            if (setting.Available && setting.Override.Value)
-                Log($"{setting.Page}.{setting.Key} requested={setting.Value.Value:0.###}, readback={setting.Current:0.###}");
+        try
+        {
+            foreach (var setting in Settings)
+                if (setting.Available && setting.Override.Value)
+                    Log($"{setting.Page}.{setting.Key} requested={setting.Value.Value:0.###}, readback={setting.Current:0.###}");
+        }
+        catch (Exception error) { Log("saved profile readback unavailable: " + error.Message); }
     }
     private static void RestorePage(bool all)
     {
@@ -521,7 +550,7 @@ internal static class AdvancedGraphics
         GUI.enabled = Plugin.Compatible && Plugin.NativeLoaded;
         bool sr = GUI.Toggle(new Rect(x + 25, y + 292, 480, 30), Plugin.Enabled.Value,
             UpscalingPresentation.ToggleLabel(BridgeSettings.RunningBackend, Plugin.QualityMode.Value), _toggle);
-        if (sr != Plugin.Enabled.Value) { Plugin.Enabled.Value = sr; Plugin.ResetHistory(); }
+        if (sr != Plugin.Enabled.Value) Plugin.SetEnabled(sr);
         if (GUI.Button(new Rect(x + 610, y + 289, 290, 34), "Change upscaler / quality", _button)) _page = Page.Upscaling;
         GUI.Label(new Rect(x + 25, y + 333, 900, 45),
             BridgeSettings.Recognized ? "Upscaling: smoother edges with less graphics work. Frame Gen: extra pictures for smoother movement. Neural: AI lighting and surface detail, with a performance cost." :
@@ -653,13 +682,13 @@ internal static class AdvancedGraphics
             }
             else if (_page == Page.Upscaling && GUI.Button(new Rect(x + 25, y + 680, 260, 36), "Reset quality settings", _button))
             {
-                Plugin.QualityMode.Value = 2; Plugin.RenderScale.Value = .666667f; Plugin.Preset.Value = 12; Plugin.ResetHistory();
+                Plugin.QualityMode.Value = 2; Plugin.RenderScale.Value = .666667f; Plugin.Preset.Value = 12; Plugin.BumpHistory();
             }
             else if (_page == Page.Overview && GUI.Button(new Rect(x + 25, y + 680, 260, 36), "Credits and licences", _button)) _page = Page.Credits;
             else if (featurePage && GUI.Button(new Rect(x + 25, y + 680, 260, 36), "Refresh saved settings", _button)) BridgeSettings.Reload();
             if (!graphicsPage && _page != Page.Tools && GUI.Button(new Rect(x + 420, y + 680, 285, 36), "Learn these tools", _button)) ShowToolGuide();
             if (!graphicsPage && GUI.Button(new Rect(x + 735, y + 680, 190, 36), "Done", _button)) Close();
-            GUI.Label(new Rect(x + 25, y + 724, 905, 28), graphicsPage ? _message : featurePage
+            GUI.Label(new Rect(x + 25, y + 724, 905, 28), graphicsPage || (_page == Page.Overview && SaveRetry.Failing) ? _message : featurePage
                 ? "Settings save automatically for the next launch. The world continues running while this panel is open."
                 : "Settings save automatically. The world continues running while this panel is open.", _small);
         }

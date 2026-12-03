@@ -8,12 +8,12 @@ A backend showing up in a menu, or its DLL loading, does not prove that backend 
 
 ## Backend availability
 
-| Backend | OptiScaler 1.2.1 DX11 setting | Extra files | Tested result and limits |
+| Backend | OptiScaler 1.3.0 DX11 setting | Extra files | Tested result and limits |
 | --- | --- | --- | --- |
-| DLSS | `dlss_12` for the optional bridge. Core DLSS also works without the bridge. | Core `nvngx_dlss.dll` | Official SR 310.9.1 ran steadily in the game world on the tested RTX 4090. |
+| DLSS | `dlss_12` for the optional bridge. Core DLSS also works without the bridge. | Core `nvngx_dlss.dll` | Official SR 310.9.1 ran steadily in the game world on the tested RTX 4090. The current 310.9.16 pin has passed installer hash checks but has not yet been tested in game. |
 | FSR 3.1 | `fsr31` | None beyond OptiScaler | Native DX11 FSR 3.1.2 started, kept upscaling and looked right on the tested setup. |
 | XeSS | `xess_12` | `OptiScaler/libxess.dll` | The DX12 bridge started, kept upscaling and looked right. A slight flicker was reported. Its cause is unknown, and any link to VRR is unconfirmed. Native `xess` only works on Intel Arc. |
-| FSR 4 | `ffx_12` | AMD FSR loader and upscaler DLLs | Official FSR 4.1.1 needs a supported AMD RX 7000 / RX 9000 GPU or newer. Not supported on the tested RTX 4090. No claim is made that it works. |
+| FSR 4 | `ffx_12` | AMD FSR loader and upscaler DLLs | Official FSR 4 (the FSR SDK 2.4.0 upscaler DLL reports 4.1.2.4555; Setup does not download it) needs a supported AMD RX 7000 / RX 9000 GPU or newer. Not supported on the tested RTX 4090. No claim is made that it works. |
 
 ### Changing backend
 
@@ -26,7 +26,7 @@ Keep your existing OptiScaler settings. The game itself keeps running on DX11 wh
 
 ### Sources
 
-The config values in the table come from [OptiScaler's exact v1.2.1 mapping](https://github.com/Skynizz/optiscaler-dlss5/blob/v1.2.1/OptiScaler/OptiTypes.cpp) and its [DX11 feature provider](https://github.com/Skynizz/optiscaler-dlss5/blob/v1.2.1/OptiScaler/upscalers/FeatureProvider_Dx11.cpp). Intel documents the [native DX11 hardware restriction](https://github.com/intel/xess/blob/8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0/doc/xess_sr_developer_guide_english.md#initialization-d3d11-specific). AMD documents [FSR 4's hardware limit](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/#limitations).
+The config values in the table come from [OptiScaler's exact v1.3.0 mapping](https://github.com/Skynizz/optiscaler-dlss5/blob/v1.3.0/OptiScaler/OptiTypes.cpp) and its [DX11 feature provider](https://github.com/Skynizz/optiscaler-dlss5/blob/v1.3.0/OptiScaler/upscalers/FeatureProvider_Dx11.cpp). Both files are unchanged from v1.2.1, the version the table's test results were recorded with. Intel documents the [native DX11 hardware restriction](https://github.com/intel/xess/blob/8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0/doc/xess_sr_developer_guide_english.md#initialization-d3d11-specific). AMD documents [FSR 4's hardware limit](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/#limitations).
 
 ## DLSS quality modes
 
@@ -41,11 +41,11 @@ Quality mode and render preset are two separate settings. Quality mode sets the 
 | Performance | 0 | 50% | Needs its own rendering test. |
 | Ultra Performance | 3 | About 33% | Meant for high output resolutions. Needs its own rendering test. |
 
-The values come from the [pinned NVIDIA SDK header](https://github.com/NVIDIA/DLSS/blob/374959484e79a640feaba44c93ac8cfb0a03f5b5/include/nvsdk_ngx_defs.h). NVIDIA describes [the usual Quality, Balanced, Performance and Ultra Performance scales](https://developer.nvidia.com/blog/tips-getting-the-most-out-of-the-dlss-unreal-engine-4-plugin/). What the runtime supports, and the render size it actually uses, always win. The 77% for Ultra Quality is this mod's experimental choice.
+The values come from the [pinned NVIDIA SDK header](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_defs.h), which is unchanged from 310.9.1. NVIDIA describes [the usual Quality, Balanced, Performance and Ultra Performance scales](https://developer.nvidia.com/blog/tips-getting-the-most-out-of-the-dlss-unreal-engine-4-plugin/). What the runtime supports, and the render size it actually uses, always win. The 77% for Ultra Quality is this mod's experimental choice.
 
 ## DLSS render presets
 
-The public core pins SDK and runtime 310.9.1. Its [header](https://github.com/NVIDIA/DLSS/blob/374959484e79a640feaba44c93ac8cfb0a03f5b5/include/nvsdk_ngx_defs.h) defines:
+The public core pins runtime 310.9.16. The matching SDK [header](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_defs.h), unchanged from 310.9.1, defines:
 
 - Default=0, J=10, K=11, L=12 and M=13.
 - E=5 and F=6 as deprecated legacy choices.

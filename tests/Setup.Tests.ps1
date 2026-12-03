@@ -448,6 +448,8 @@ try {
             Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'winhttp.dll')) -eq 'loader-known') 'shared loader preserved'
             Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'BepInEx/core/BepInEx.Core.dll')) -eq 'bep-core-known') 'shared core preserved'
             Assert (-not (Test-Path (Join-Path $f.GamePath 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll'))) 'BBW plugin removed'
+            Assert (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/manifest.json')) 'residual manifest keeps ownership of the shared loader'
+            Assert (-not (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/transactions'))) 'shared-loader uninstall leaves no transaction backups'
         }
     }
     Case 'other patchers and extra DLLs inside the managed plugin folder retain shared BepInEx' {
@@ -795,12 +797,120 @@ try {
         }
         finally { [IO.Directory]::Delete($link) }
     }
+    Case 'transaction backups are removed after install repair and uninstall' {
+        $f=New-Fixture 'transaction-cleanup'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
+        # Leftovers from an earlier version, one read-only as copied from a read-only game file.
+        Put (Join-Path $state 'transactions/legacy-one/0.bin') 'legacy-backup'
+        Put (Join-Path $state 'transactions/legacy-two/nested/1.bin') 'legacy-backup'
+        [IO.File]::SetAttributes((Join-Path $state 'transactions/legacy-one/0.bin'),[IO.FileAttributes]::ReadOnly)
+        Install $f | Out-Null
+        Assert (Test-Path (Join-Path $state 'manifest.json')) 'install records its manifest'
+        Assert (-not (Test-Path (Join-Path $state 'transactions'))) 'install leaves no transaction backups, old or new'
+        Put (Join-Path $f.PackagePath 'payload/BigWalkDLSS/BigWalkDLSS.dll') 'plugin-two'
+        Install $f | Out-Null
+        Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll')) -eq 'plugin-two') 'repair replaced the plugin'
+        Assert (-not (Test-Path (Join-Path $state 'transactions'))) 'repair leaves no transaction backups'
+        $message=Uninstall $f
+        Assert (-not (Test-Path -LiteralPath $state)) 'uninstall removes the then-empty installer state folder'
+        Assert ($message -notmatch 'big-beautiful-walk') 'uninstall message does not point at a removed folder'
+        Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'GameAssembly.dll')) -eq 'game-assembly-do-not-touch') 'game assembly preserved'
+    }
+    Case 'uninstall keeps settings backups and original-file backups in the state folder' {
+        $f=New-Fixture 'transaction-keep-backups'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
+        Install $f | Out-Null
+        Put (Join-Path $state 'config-backups/OptiScaler-20260101-000000-000.ini') 'user settings copy'
+        Put (Join-Path $state 'backups/original.bin') 'original file backup'
+        $message=Uninstall $f
+        Assert ([IO.File]::ReadAllText((Join-Path $state 'config-backups/OptiScaler-20260101-000000-000.ini')) -eq 'user settings copy') 'settings backup kept'
+        Assert ([IO.File]::ReadAllText((Join-Path $state 'backups/original.bin')) -eq 'original file backup') 'original-file backup kept'
+        Assert (-not (Test-Path (Join-Path $state 'transactions'))) 'transaction backups removed'
+        Assert (-not (Test-Path (Join-Path $state 'manifest.json'))) 'manifest removed'
+        Assert ($message -match '\.big-beautiful-walk') 'uninstall message points at the remaining backups'
+    }
+    Case 'transaction cleanup waits for every journal, even one that cannot be read' {
+        $f=New-Fixture 'transaction-journal-gate'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
+        $backup=Join-Path $state 'transactions/pending/0.bin'; Put $backup 'needed-for-rollback'
+        $journal=Join-Path $state 'journal.json'; Put $journal ''
+        $module=Get-Module Setup.Core
+        & $module { param($Path) Clear-BbwTransactions $Path } $f.GamePath
+        Assert ([IO.File]::ReadAllText($backup) -eq 'needed-for-rollback') 'transaction backup kept while a journal exists'
+        Assert (Test-Path -LiteralPath $journal) 'journal untouched'
+        [IO.File]::Delete($journal)
+        & $module { param($Path) Clear-BbwTransactions $Path } $f.GamePath
+        Assert (-not (Test-Path -LiteralPath $state)) 'without a journal or manifest the backups and empty state folder are removed'
+    }
+    Case 'transaction cleanup keeps a folder that the manifest names as an original backup' {
+        $f=New-Fixture 'transaction-manifest-backup'; Install $f | Out-Null
+        $state=Join-Path $f.GamePath '.big-beautiful-walk'; $manifestPath=Join-Path $state 'manifest.json'
+        $manifest=Get-Content $manifestPath -Raw | ConvertFrom-Json
+        $entry=@($manifest.Entries | Where-Object { $_.Target -eq 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll' })[0]
+        $backup=Join-Path $state 'transactions/original/0.bin'; Put $backup 'original-before-bbw'
+        $entry.OriginalHash=(Get-FileHash $backup).Hash.ToLowerInvariant(); $entry.Backup='transactions/original/0.bin'
+        Put $manifestPath ($manifest | ConvertTo-Json -Depth 8)
+        Install $f | Out-Null
+        Assert ([IO.File]::ReadAllText($backup) -eq 'original-before-bbw') 'original backup named by the manifest survives repair'
+        Uninstall $f | Out-Null
+        Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath $entry.Target)) -eq 'original-before-bbw') 'uninstall restores the original from it'
+    }
+    Case 'transaction cleanup never follows a junction' {
+        $f=New-Fixture 'transaction-junction'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
+        $outside=Join-Path $scratch 'transaction-junction-outside'; Put (Join-Path $outside 'keep.txt') 'outside data'
+        Put (Join-Path $state 'transactions/linked/0.bin') 'leftover'
+        $junction=Join-Path $state 'transactions/linked/link'
+        [void](New-Item -ItemType Junction -Path $junction -Target $outside)
+        try {
+            Install $f | Out-Null
+            Assert ([IO.File]::ReadAllText((Join-Path $outside 'keep.txt')) -eq 'outside data') 'junction target untouched'
+            Assert (Test-Path (Join-Path $state 'transactions/linked/0.bin')) 'a folder containing a junction is left whole'
+            Uninstall $f | Out-Null
+            Assert ([IO.File]::ReadAllText((Join-Path $outside 'keep.txt')) -eq 'outside data') 'junction target untouched after uninstall'
+        }
+        finally { if (Test-Path -LiteralPath $junction) { [IO.Directory]::Delete($junction) } }
+    }
+    Case 'release and dependency reads follow package junctions while game junctions stay rejected' {
+        # OneDrive and other synced folders present the extracted release through reparse points.
+        $f=New-Fixture 'package-junction'; $root=Split-Path $f.PackagePath -Parent
+        $junctions=@()
+        try {
+            foreach ($relative in @('payload','packaging','docs/licenses')) {
+                $real=Join-Path $root ('linked-' + $relative.Replace('/','-'))
+                [IO.Directory]::Move((Join-Path $f.PackagePath $relative),$real)
+                $junction=Join-Path $f.PackagePath $relative
+                [void](New-Item -ItemType Junction -Path $junction -Target $real)
+                $junctions+=$junction
+                Assert (((Get-Item -LiteralPath $junction -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) "$relative is a reparse point"
+            }
+            Put (Join-Path $root 'linked-payload/BigWalkDLSS/BigWalkDLSS.dll') 'plugin-through-junction'
+            Install $f | Out-Null
+            Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll')) -eq 'plugin-through-junction') 'payload read through a junction'
+            Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'nvngx_dlss.dll')) -eq 'runtime-known') 'dependency lock read through a junction'
+            Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'BepInEx/BigWalkDLSS/notices/docs/licenses/vendor.txt')) -eq 'fixture-vendor-license') 'licences read through a junction'
+            Assert ([IO.File]::ReadAllText((Join-Path $f.GamePath 'BepInEx/config/local.bigwalk.native-dlss.cfg')) -eq 'default-config') 'defaults read through a junction'
+            Uninstall $f | Out-Null
+            $outside=Join-Path $scratch 'package-junction-outside'; [void][IO.Directory]::CreateDirectory($outside)
+            $gameJunction=Join-Path $f.GamePath 'BepInEx'
+            if (Test-Path -LiteralPath $gameJunction) { [IO.Directory]::Delete($gameJunction,$true) }
+            [void](New-Item -ItemType Junction -Path $gameJunction -Target $outside)
+            $junctions+=$gameJunction
+            Expect-Failure { Install $f } 'junctions'
+            Assert (@(Get-ChildItem -LiteralPath $outside -Force).Count -eq 0) 'game junction target unchanged'
+        }
+        finally { foreach ($junction in $junctions) { if (Test-Path -LiteralPath $junction) { [IO.Directory]::Delete($junction) } } }
+    }
     Case 'injected mid-install failure rolls back and rerun succeeds' {
         $f=New-Fixture 'fault'
         Expect-Failure { Install $f 2 } 'Injected transaction failure'
         Assert (-not (Test-Path (Join-Path $f.GamePath 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll'))) 'first write rolled back'
         Assert (-not (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/journal.json'))) 'rollback clears journal'
-        Install $f | Out-Null; Uninstall $f | Out-Null
+        Assert (-not (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/transactions'))) 'rollback clears transaction backups'
+        Install $f | Out-Null
+        $plugin=Join-Path $f.GamePath 'BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll'
+        Put (Join-Path $f.PackagePath 'payload/BigWalkDLSS/BigWalkDLSS.dll') 'plugin-two'
+        Expect-Failure { Install $f 1 } 'Injected transaction failure'
+        Assert ([IO.File]::ReadAllText($plugin) -eq 'plugin-one') 'failed repair restores the previous plugin from its transaction backup'
+        Assert (-not (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/transactions'))) 'failed repair clears transaction backups after rollback'
+        Assert (Test-Path (Join-Path $f.GamePath '.big-beautiful-walk/manifest.json')) 'failed repair keeps the previous manifest'
+        Uninstall $f | Out-Null
     }
     Case 'interrupted journal recovers original bytes before install' {
         $f=New-Fixture 'recovery'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
@@ -811,6 +921,7 @@ try {
         Put (Join-Path $state 'journal.json') (@{SchemaVersion=1;PreviousManifest=$null;Actions=@(@{Target='interrupted.txt';BeforeHash=$before;AfterHash=$after;TransactionBackup='transactions/test/0.bin'})} | ConvertTo-Json -Depth 8)
         Install $f | Out-Null
         Assert ([IO.File]::ReadAllText($target) -eq 'before') 'journal restores before bytes'
+        Assert (-not (Test-Path (Join-Path $state 'transactions'))) 'recovered transaction backups are removed'
         Uninstall $f | Out-Null
     }
     Case 'damaged recovery backup refuses all changes' {
@@ -819,8 +930,14 @@ try {
         $after=(Get-FileHash $target).Hash.ToLowerInvariant()
         Put (Join-Path $state 'transactions/test/0.bin') 'corrupt'
         Put (Join-Path $state 'journal.json') (@{SchemaVersion=1;PreviousManifest=$null;Actions=@(@{Target='interrupted.txt';BeforeHash=('a'*64);AfterHash=$after;TransactionBackup='transactions/test/0.bin'})} | ConvertTo-Json -Depth 8)
+        Put (Join-Path $state 'transactions/older/0.bin') 'unreferenced-older-backup'
         Expect-Failure { Install $f } 'backup is missing or damaged'
         Assert ([IO.File]::ReadAllText($target) -eq 'after') 'bad backup no mutation'
+        Assert ([IO.File]::ReadAllText((Join-Path $state 'transactions/test/0.bin')) -eq 'corrupt') 'backup named by the pending journal is kept'
+        Assert ([IO.File]::ReadAllText((Join-Path $state 'transactions/older/0.bin')) -eq 'unreferenced-older-backup') 'no transaction folder is removed while a journal is pending'
+        Assert (Test-Path (Join-Path $state 'journal.json')) 'pending journal is kept'
+        Expect-Failure { Uninstall $f } 'backup is missing or damaged'
+        Assert (Test-Path (Join-Path $state 'transactions/older/0.bin')) 'uninstall also keeps transaction folders while a journal is pending'
     }
     Case 'locked owned file cannot produce partial update' {
         $f=New-Fixture 'locked'; Install $f | Out-Null

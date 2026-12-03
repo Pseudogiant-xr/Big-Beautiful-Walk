@@ -83,6 +83,16 @@ class ProtonSetupChecks(unittest.TestCase):
         args = argparse.Namespace(action=action, game=self.game, gpu=gpu, dependencies=self.cache)
         setup.run(args, self.package, check)
 
+    def entry(self, target):
+        manifest = json.loads((self.game / setup.STATE / "manifest.json").read_text(encoding="utf-8"))
+        return next(e for e in manifest["files"] if e["target"] == target)
+
+    def kept(self):
+        path = self.game / setup.STATE / setup.KEPT
+        if not path.exists():
+            return {}
+        return {e["target"]: e for e in json.loads(path.read_text(encoding="utf-8"))["files"]}
+
     def test_all_gpu_install_diagnose_remove(self):
         for gpu in ("nvidia", "amd", "intel"):
             with self.subTest(gpu=gpu):
@@ -120,6 +130,128 @@ class ProtonSetupChecks(unittest.TestCase):
         config = put(self.game, "OptiScaler.ini", b"user edits")
         self.run_setup("uninstall")
         self.assertEqual(config.read_bytes(), b"user edits")
+
+    def test_uninstall_then_reinstall_preserves_kept_settings(self):
+        # The documented upgrade path after the game has been played.
+        cfg = setup.PLUGIN_CONFIG
+        self.run_setup(gpu="amd")
+        put(self.game, "OptiScaler.ini", b"[Upscalers]\nDx11Upscaler=xess\n")
+        put(self.game, cfg, b"rewritten by BepInEx on first launch")
+        for cycle in range(2):
+            with self.subTest(cycle=cycle):
+                expected = {"OptiScaler.ini": (self.game / "OptiScaler.ini").read_bytes(),
+                            cfg: (self.game / cfg).read_bytes()}
+                self.run_setup("uninstall")
+                self.assertFalse((self.game / "version.dll").exists())
+                self.assertEqual(sorted(self.kept()), sorted(expected))
+                self.run_setup(gpu="amd")
+                for target, data in expected.items():
+                    self.assertEqual((self.game / target).read_bytes(), data)
+                    entry = self.entry(target)
+                    self.assertFalse(entry["owned"])
+                    self.assertIsNone(entry["identity"])
+                self.assertEqual(self.kept(), {})
+                self.run_setup("diagnose")
+                # Playing again edits both files; they are still unowned and still kept.
+                put(self.game, "OptiScaler.ini", b"[Upscalers]\nDx11Upscaler=fsr31\n# cycle %d\n" % cycle)
+                put(self.game, cfg, b"rewritten again in cycle %d" % cycle)
+                self.run_setup("diagnose")
+        ini = (self.game / "OptiScaler.ini").read_bytes()
+        # Switching to the NVIDIA path, which installs no OptiScaler.ini, keeps the record.
+        self.run_setup("uninstall")
+        self.run_setup(gpu="nvidia")
+        self.assertEqual((self.game / "OptiScaler.ini").read_bytes(), ini)
+        self.assertFalse(self.entry("OptiScaler.ini")["owned"])
+        self.run_setup("uninstall")
+        self.assertIn("OptiScaler.ini", self.kept())
+        self.run_setup(gpu="amd")
+        self.run_setup("uninstall")
+        self.assertEqual((self.game / "OptiScaler.ini").read_bytes(), ini)
+        self.assertFalse((self.game / "winhttp.dll").exists())
+        self.assertFalse((self.game / "BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll").exists())
+
+    def test_plugin_settings_left_without_a_record_are_reused(self):
+        # Uninstalls before kept-file records left the plugin settings with no record.
+        cfg = put(self.game, setup.PLUGIN_CONFIG, b"left by an earlier uninstall")
+        self.run_setup()
+        self.assertEqual(cfg.read_bytes(), b"left by an earlier uninstall")
+        self.assertFalse(self.entry(setup.PLUGIN_CONFIG)["owned"])
+        self.run_setup("diagnose")
+        self.run_setup("uninstall")
+        self.assertEqual(cfg.read_bytes(), b"left by an earlier uninstall")
+        self.assertFalse((self.game / "winhttp.dll").exists())
+
+    def test_changed_or_foreign_optiscaler_files_still_refused(self):
+        self.run_setup(gpu="amd")
+        put(self.game, "OptiScaler.ini", b"edited by the user")
+        self.run_setup("uninstall")
+        put(self.game, "OptiScaler.ini", b"written by another OptiScaler tool")
+        with self.assertRaisesRegex(setup.SetupError, "Existing injector/configuration.*OptiScaler.ini"):
+            self.run_setup(gpu="amd")
+        self.assertEqual((self.game / "OptiScaler.ini").read_bytes(), b"written by another OptiScaler tool")
+        self.assertFalse((self.game / "BepInEx/plugins/BigWalkDLSS/BigWalkDLSS.dll").exists())
+        put(self.game, "OptiScaler.ini", b"edited by the user")
+        version = put(self.game, "version.dll", b"another tool's proxy")
+        with self.assertRaisesRegex(setup.SetupError, "Existing injector/configuration.*version.dll"):
+            self.run_setup(gpu="amd")
+        self.assertEqual(version.read_bytes(), b"another tool's proxy")
+        self.assertFalse((self.game / setup.STATE / "manifest.json").exists())
+        version.unlink()
+        self.run_setup(gpu="amd")
+        self.assertEqual((self.game / "OptiScaler.ini").read_bytes(), b"edited by the user")
+
+    def test_interrupted_uninstall_recover_still_records_kept_settings(self):
+        self.run_setup(gpu="amd")
+        put(self.game, "OptiScaler.ini", b"edited by the user")
+        unlink = Path.unlink
+        count = 0
+
+        def interrupt(path, *args, **kwargs):
+            nonlocal count
+            count += 1
+            if count == 3:
+                raise OSError("fixture remove interruption")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", interrupt):
+            with self.assertRaisesRegex(OSError, "fixture remove interruption"):
+                self.run_setup("uninstall")
+        self.run_setup("recover")
+        self.assertIn("OptiScaler.ini", self.kept())
+        self.run_setup(gpu="amd")
+        self.assertEqual((self.game / "OptiScaler.ini").read_bytes(), b"edited by the user")
+
+    def test_shared_loader_ownership_resumes_on_reinstall(self):
+        self.run_setup()
+        identity = self.entry("winhttp.dll")["identity"]
+        other = put(self.game, "BepInEx/plugins/AnotherMod.dll", b"other plugin")
+        self.run_setup("uninstall")
+        self.assertEqual((self.game / "winhttp.dll").read_bytes(), b"loader")
+        self.assertEqual(self.kept()["winhttp.dll"]["reason"], "loader")
+        self.assertIn("BepInEx/core/core.dll", self.kept())
+        self.run_setup()
+        self.assertTrue(self.entry("winhttp.dll")["owned"])
+        self.assertEqual(self.entry("winhttp.dll")["identity"], identity)
+        self.assertEqual(self.kept(), {})
+        other.unlink()
+        self.run_setup("uninstall")
+        self.assertFalse((self.game / "winhttp.dll").exists())
+        self.assertFalse((self.game / "BepInEx/core/core.dll").exists())
+        self.assertEqual(self.kept(), {})
+
+    def test_replaced_kept_loader_is_not_adopted(self):
+        self.run_setup()
+        put(self.game, "BepInEx/plugins/AnotherMod.dll", b"other plugin")
+        self.run_setup("uninstall")
+        loader = self.game / "winhttp.dll"
+        loader.unlink()
+        put(self.game, "winhttp.dll", b"loader")  # Same bytes, written by something else.
+        self.run_setup()
+        self.assertFalse(self.entry("winhttp.dll")["owned"])
+        (self.game / "BepInEx/plugins/AnotherMod.dll").unlink()
+        self.run_setup("uninstall")
+        self.assertEqual(loader.read_bytes(), b"loader")
+        self.assertFalse((self.game / "BepInEx/core/core.dll").exists())
 
     def test_other_plugins_retain_shared_loader(self):
         self.run_setup()

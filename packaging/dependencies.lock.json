@@ -922,7 +922,7 @@
       "Required": true
     },
     {
-      "Url": "https://raw.githubusercontent.com/NVIDIA/DLSS/374959484e79a640feaba44c93ac8cfb0a03f5b5/lib/Windows_x86_64/rel/nvngx_dlss.dll",
+      "Url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel/nvngx_dlss.dll",
       "Feature": "core",
       "Files": [
         {
@@ -931,17 +931,17 @@
         }
       ],
       "Archive": "file",
-      "SourceUrl": "https://github.com/NVIDIA/DLSS/tree/374959484e79a640feaba44c93ac8cfb0a03f5b5",
-      "LicenseUrl": "https://github.com/NVIDIA/DLSS/blob/374959484e79a640feaba44c93ac8cfb0a03f5b5/LICENSE.txt",
+      "SourceUrl": "https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689",
+      "LicenseUrl": "https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt",
       "Id": "nvngx_dlss",
       "Vendor": "nvidia",
-      "SHA256": "3975567B8943C53ACCE397F2B72380092F84F162D00B0D2C7D08A1025C563983",
+      "SHA256": "D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E",
       "Required": true
     },
     {
       "Id": "optiscaler_fg",
-      "Url": "https://github.com/Skynizz/optiscaler-dlss5/releases/download/v1.2.1/OptiScaler-DLSS5-1.2.1-win-x64.zip",
-      "SHA256": "0D5B24887EA2C622754DA68EFC76EF55AE42B5D3BE350A8D43CAFBABB6747EC6",
+      "Url": "https://github.com/Skynizz/optiscaler-dlss5/releases/download/v1.3.0/OptiScaler-DLSS5-1.3.0-win-x64.zip",
+      "SHA256": "2F0EE88AC00848602C1422DB19C29B3C992D3E0039675AA900A3CDE9CF05DD8A",
       "Archive": "zip",
       "Files": [
         {
@@ -955,8 +955,8 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/Skynizz/optiscaler-dlss5/tree/v1.2.1",
-      "LicenseUrl": "https://github.com/Skynizz/optiscaler-dlss5/blob/v1.2.1/LICENSE"
+      "SourceUrl": "https://github.com/Skynizz/optiscaler-dlss5/tree/v1.3.0",
+      "LicenseUrl": "https://github.com/Skynizz/optiscaler-dlss5/blob/v1.3.0/LICENSE"
     },
     {
       "Id": "nvidia_nr",
@@ -980,8 +980,8 @@
     {
       "Id": "streamline_fg",
       "Vendor": "nvidia",
-      "Url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.1/streamline-sdk-v2.14.1.zip",
-      "SHA256": "92C4D954631A1710DA86CA3FA8D5034F2B9503838C95FC4AE977AE149319781B",
+      "Url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+      "SHA256": "32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B",
       "Archive": "zip",
       "Files": [
         {
@@ -1027,8 +1027,8 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.1",
-      "LicenseUrl": "https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.1/license.txt"
+      "SourceUrl": "https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16",
+      "LicenseUrl": "https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/license.txt"
     },
     {
       "Id": "xess",
@@ -1064,8 +1064,8 @@
     },
     {
       "Id": "amd_fsr_loader",
-      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
-      "SHA256": "E2D85AA05A9BD9ED8B38935FDF5199372CCA6F74C12015143BB6F945EE1608AA",
+      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
+      "SHA256": "E2191D3C0828BE45EB8AFFD4E3EC0378F2293ADC345B772A7170EDCF3B021ECB",
       "Archive": "file",
       "Files": [
         {
@@ -1075,13 +1075,13 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/60f4ea81909200d8542eca14dccb2628b763a9a3",
-      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/60f4ea81909200d8542eca14dccb2628b763a9a3/docs/license.md"
+      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7",
+      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md"
     },
     {
       "Id": "amd_fsr_framegeneration",
-      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll",
-      "SHA256": "02297BEEDD285E822D3A64F314CF00FAF378DCEC0EDC47FF0C4DD71B3A8C2F18",
+      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll",
+      "SHA256": "E6843252F58B0341A0D80F6A20BC0D840643EE95BC48C22CAC08745344577BB6",
       "Archive": "file",
       "Files": [
         {
@@ -1091,13 +1091,13 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/60f4ea81909200d8542eca14dccb2628b763a9a3",
-      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/60f4ea81909200d8542eca14dccb2628b763a9a3/docs/license.md"
+      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7",
+      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md"
     },
     {
       "Id": "amd_fsr_license",
-      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/docs/license.md",
-      "SHA256": "6757F2FEC461238DA6F84F83536EC195E8C036B1773A06F6F34301B9ED8C0963",
+      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md",
+      "SHA256": "410F9C138E766E846ACF2DC93DB768198DEF0293A017D7E3296815B451688DBE",
       "Archive": "file",
       "Files": [
         {
@@ -1107,13 +1107,13 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/60f4ea81909200d8542eca14dccb2628b763a9a3",
-      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/60f4ea81909200d8542eca14dccb2628b763a9a3/docs/license.md"
+      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7",
+      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md"
     },
     {
       "Id": "amd_fsr_notices",
-      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/3rdpartynotice.md",
-      "SHA256": "94401A90486D1B53B528BB7F845A7B8DAF7227B60EB7C0FC3B8C5571BA202A27",
+      "Url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/3rdpartynotice.md",
+      "SHA256": "3B69B1A1011622557A81B55A9A211DD797D01B8160924A5EC51B4C3432D33A4F",
       "Archive": "file",
       "Files": [
         {
@@ -1123,8 +1123,8 @@
       ],
       "Required": false,
       "Feature": "fg",
-      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/60f4ea81909200d8542eca14dccb2628b763a9a3",
-      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/60f4ea81909200d8542eca14dccb2628b763a9a3/docs/license.md"
+      "SourceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7",
+      "LicenseUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/docs/license.md"
     }
   ]
 }

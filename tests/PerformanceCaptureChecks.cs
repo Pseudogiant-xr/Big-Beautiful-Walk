@@ -53,7 +53,36 @@ try
     PerformanceCapture.Begin();Application.isFocused=false;PerformanceCapture.Tick();
     Check(!PerformanceCapture.Active && PerformanceCapture.Status.Contains("cancelled") && ProfilerRecorder.All.All(d=>d.Disposed),"Focus-loss cancellation leaked recorders");
     Check(Directory.GetFiles(Path.Combine(root,"BigWalkDLSS")).Length==1,"Cancelled capture wrote a misleading file");
-    Console.WriteLine("Performance capture checks passed: warm-up, 30-second deadline, mean/p95, missing GPU data, context, no setting writes, cancellation and cleanup.");
+
+    // Fault isolation: first failure in full, repeats rate-limited, consecutive failures disable.
+    var messages=new List<string>();int cleanups=0;bool ran=false;
+    var guard=new FaultGuard("Test",messages.Add,3,10);
+    guard.Run(()=>throw new IOException("first"),0,()=>cleanups++);
+    Check(messages.Count==1&&messages[0].Contains("first")&&messages[0].Contains("IOException")&&!guard.Disabled,"First subsystem failure was not logged in full");
+    guard.Run(()=>{},1);guard.Run(()=>throw new IOException("second"),2);guard.Run(()=>throw new IOException("third"),3);
+    Check(messages.Count==1&&!guard.Disabled,"Repeated failure inside the interval was logged or a success did not reset the run");
+    guard.Run(()=>throw new IOException("fourth"),4,()=>cleanups++);
+    Check(guard.Disabled&&cleanups==1&&messages.Count==3&&messages[1].Contains("(3 since")&&messages[2].Contains("disabled"),"Consecutive failures did not disable once with a summary");
+    guard.Run(()=>ran=true,5);Check(!ran,"Disabled subsystem still ran");
+    messages.Clear();var persistent=new FaultGuard("Overrides",messages.Add,0,10);
+    for(int i=0;i<=100;i++)persistent.Run(()=>throw new InvalidOperationException("again"),i*.1);
+    Check(!persistent.Disabled&&messages.Count==2&&messages[1].Contains("(100 since"),"Rate-limit-only guard disabled itself or logged every failure");
+    var backoff=new RetryBackoff(5,120);
+    Check(backoff.Ready(0)&&!backoff.Failing,"Fresh save back-off blocked the first attempt");
+    backoff.Failed(10);Check(!backoff.Ready(14.9)&&backoff.Ready(15)&&backoff.Failing,"Failed save was retried before its delay");
+    for(int i=0;i<10;i++)backoff.Failed(20);Check(backoff.Delay==120&&!backoff.Ready(139)&&backoff.Ready(140),"Save back-off did not double to its limit");
+    backoff.Succeeded();Check(backoff.Ready(0)&&!backoff.Failing&&backoff.Delay==0,"Successful save did not reset the back-off");
+
+    // Controller: only an upscaler failure stops the upscaler; other subsystems are isolated and disabled.
+    var isolated=new Controller(IntPtr.Zero);
+    AdvancedGraphics.Fail=()=>throw new InvalidOperationException("menu");SmallPlantShadows.Fail=()=>throw new InvalidOperationException("plants");
+    for(int i=0;i<10;i++){Time.realtimeSinceStartupAsDouble=100+i;isolated.Update();}
+    Check(Plugin.Stops==0&&Plugin.Ticks==10,"A menu or plant failure stopped or skipped the upscaler");
+    Check(AdvancedGraphics.Updates==FaultGuard.DefaultLimit&&AdvancedGraphics.Closes==1&&SmallPlantShadows.Ticks==FaultGuard.DefaultLimit,"Failing subsystems were not disabled, or the menu was not closed");
+    Check(Plugin.Instance.Log.Warnings.Exists(text=>text.Contains("Home menu is disabled"))&&Plugin.Instance.Log.Warnings.Count==6,"Subsystem failures were not logged once and summarised");
+    Plugin.Fail=()=>throw new InvalidOperationException("upscaler");isolated.Update();
+    Check(Plugin.Stops==1,"An upscaler failure did not stop the upscaler");
+    Console.WriteLine("Performance capture checks passed: warm-up, 30-second deadline, mean/p95, missing GPU data, context, no setting writes, cancellation, cleanup, subsystem fault isolation and save back-off.");
     return 0;
 }
 catch(Exception error){Console.Error.WriteLine("FAIL "+error.Message);return 1;}
@@ -67,9 +96,9 @@ namespace BepInEx{internal static class Paths{internal static string BepInExRoot
 namespace BigWalkDLSS
 {
  internal sealed class Setting<T>(T value){internal int Writes; internal T Value{get=>value;set{Writes++;throw new Exception("Unexpected setting write");}}}
- internal sealed class Log{internal void LogInfo(string text){} internal void LogWarning(string text){}}
+ internal sealed class Log{internal readonly List<string> Warnings=new();internal void LogInfo(string text){} internal void LogWarning(string text){Warnings.Add(text);}}
  internal sealed class Host{internal readonly Log Log=new();}
- internal static class Plugin{internal static readonly Host Instance=new();internal static readonly Setting<float> RenderScale=new(.5f);internal static Camera RenderingCamera=>Camera.main;internal static void Tick(){}internal static void StopAfterError(Exception e){}internal static void Restore(){}}
+ internal static class Plugin{internal static readonly Host Instance=new();internal static readonly Setting<float> RenderScale=new(.5f);internal static Camera RenderingCamera=>Camera.main;internal static int Ticks,Stops;internal static Action? Fail;internal static void Tick(){Ticks++;Fail?.Invoke();}internal static void StopAfterError(Exception e){Stops++;}internal static void Restore(){}}
  internal static class BridgeSettings{internal static int RunningBackend=>0;}
  internal sealed class Feature{internal bool Enabled=>false;}
  internal static class FeatureSettings{internal static readonly Feature StartupFrameGen=new(),StartupNeural=new();}
@@ -126,6 +155,6 @@ namespace Unity.Profiling
  }
 }
 
-namespace BigWalkDLSS {internal static class AdvancedGraphics{internal static void Update(){}internal static void LateUpdate(){}internal static void Draw(){}internal static void Close(){}internal static void Shutdown(){}} internal static class SmallPlantShadows{internal static void Tick(){}internal static void Shutdown(){}} internal static class VegetationShadows{internal static void Shutdown(){}}}
+namespace BigWalkDLSS {internal static class AdvancedGraphics{internal static int Updates,Closes;internal static Action? Fail;internal static void Update(){Updates++;Fail?.Invoke();}internal static void LateUpdate(){}internal static void Draw(){}internal static void Close(){Closes++;}internal static void Shutdown(){}} internal static class SmallPlantShadows{internal static int Ticks;internal static Action? Fail;internal static void Tick(){Ticks++;Fail?.Invoke();}internal static void Shutdown(){}} internal static class VegetationShadows{internal static void Shutdown(){}}}
 
 namespace BigWalkDLSS {internal static class ShadowPassProbe{internal static void Begin(Action<string> record,Func<bool> collecting){}internal static void Shutdown(){}}}

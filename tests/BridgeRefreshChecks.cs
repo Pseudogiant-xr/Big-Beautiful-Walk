@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using BigWalkDLSS;
@@ -7,6 +9,18 @@ int assertions = 0;
 void Check(bool value, string reason) { assertions++; if (!value) throw new Exception(reason); }
 if (args.Length != 1) throw new ArgumentException("Pass the recognized OptiScaler version.dll fixture path; it is copied, never loaded or modified.");
 string root = Path.Combine(Path.GetTempPath(), "big-walk-refresh-checks-" + Guid.NewGuid().ToString("N"));
+var links = new List<string>();
+void Junction(string link, string target)
+{
+    var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-Command",
+        "New-Item -ItemType Junction -Path '" + link.Replace("'", "''") + "' -Target '" + target.Replace("'", "''") + "' -ErrorAction Stop | Out-Null" })
+        start.ArgumentList.Add(argument);
+    using var process = Process.Start(start) ?? throw new Exception("Could not start junction fixture creator");
+    process.WaitForExit();
+    Check(process.ExitCode == 0, "Could not create Windows junction fixture");
+    links.Add(link);
+}
 Directory.CreateDirectory(root);
 try
 {
@@ -99,6 +113,39 @@ try
         "Forced AMD/Intel testing rewrote saved settings or did not behave as AMD/Intel");
     BridgeSettings.GpuVendorId = 0x10de;
 
+    // A Steam library behind a junction, as Setup accepts: settings load and save through it, while
+    // a junction below the game root still makes its runtime files unavailable.
+    if (OperatingSystem.IsWindows())
+    {
+        string library = Path.Combine(root, "library"), game = Path.Combine(library, "Big Walk");
+        Directory.CreateDirectory(game);
+        File.Copy(proxy, Path.Combine(game, "version.dll"));
+        foreach (string relative in FeatureOptions.IntelFiles.Append("OptiScaler/libxess.dll"))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(game, relative))!);
+            File.WriteAllText(Path.Combine(game, relative), "fixture only: never loaded");
+        }
+        File.WriteAllText(Path.Combine(game, "OptiScaler.ini"), "[Upscalers]\nDx11Upscaler=dlss_12\n[FrameGen]\nEnabled=false\n");
+        Junction(Path.Combine(root, "junctioned-library"), library);
+        BepInEx.Paths.GameRootPath = Path.Combine(root, "junctioned-library", "Big Walk");
+        BepInEx.Paths.BepInExRootPath = Path.Combine(BepInEx.Paths.GameRootPath, "BepInEx");
+        BridgeSettings.Initialize();
+        Check(BridgeSettings.Recognized && BridgeSettings.NextLaunchBackendValue == "dlss_12" && BridgeSettings.UnavailableReason(2).Length == 0,
+            "Settings behind a junctioned Steam library did not load");
+        Check(FeatureSettings.FrameGenUnavailable("XeFG", 0x10de, "NVIDIA GeForce RTX 4090").Length == 0, "Runtime files behind a junctioned library were not found");
+        Check(BridgeSettings.SelectBackend(2) && new IniSettings(File.ReadAllBytes(Path.Combine(game, "OptiScaler.ini"))).Get("Upscalers", "Dx11Upscaler") == "xess_12",
+            "Choice behind a junctioned Steam library was not saved");
+        Check(Directory.GetFiles(Path.Combine(game, "BepInEx", "BigWalkDLSS", "config-backups")).Length == 1, "Backup behind a junctioned library was not written");
+        string elsewhere = Path.Combine(root, "elsewhere");
+        Directory.Move(Path.Combine(game, "OptiScaler"), elsewhere);
+        Junction(Path.Combine(game, "OptiScaler"), elsewhere);
+        Check(BridgeSettings.UnavailableReason(2).Contains("unavailable with this installation") &&
+            FeatureSettings.FrameGenUnavailable("XeFG", 0x10de, "NVIDIA GeForce RTX 4090").StartsWith("Missing dependency"), "Junction below the game root was accepted");
+        BepInEx.Paths.GameRootPath = root;
+        BepInEx.Paths.BepInExRootPath = Path.Combine(root, "BepInEx");
+        BridgeSettings.Initialize();
+    }
+
     // Refresh does not read/hash the proxy, but every write still validates it.
     File.Delete(proxy);
     BridgeSettings.RefreshSavedSettings();
@@ -107,8 +154,13 @@ try
     Check(!FeatureSettings.SetFrameGen(false, "XeFG", 0x10de, "NVIDIA GeForce RTX 4090"), "Write accepted a missing proxy");
     Check(File.ReadAllBytes(path).SequenceEqual(beforeRejectedWrite) && !BridgeSettings.Recognized, "Proxy failure changed settings or left edits enabled");
 }
-finally { Directory.Delete(root, true); }
-Console.WriteLine($"Bridge refresh checks passed: {assertions} assertions covering Home-open and visible refresh, F10 preservation, immutable startup state, concurrent-save refusal/retry and proxy validation.");
+finally
+{
+    // Remove links first so cleanup never descends into a link target.
+    for (int i = links.Count - 1; i >= 0; i--) if (Directory.Exists(links[i])) Directory.Delete(links[i]);
+    Directory.Delete(root, true);
+}
+Console.WriteLine($"Bridge refresh checks passed: {assertions} assertions covering Home-open and visible refresh, F10 preservation, immutable startup state, concurrent-save refusal/retry, proxy validation and junctioned Steam libraries.");
 
 namespace BepInEx
 {
