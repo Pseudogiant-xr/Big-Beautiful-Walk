@@ -37,7 +37,7 @@ internal static class UpscalingMenu
             GUI.enabled = enabled && Plugin.Compatible && Plugin.NativeLoaded;
             bool nextEnabled = GUI.Toggle(new Rect(x + 25, y + 355, 570, 28), Plugin.Enabled.Value,
                 UpscalingPresentation.ToggleLabel(BridgeSettings.RunningBackend, Plugin.QualityMode.Value), AdvancedGraphics.ToggleStyle);
-            if (nextEnabled != Plugin.Enabled.Value) { Plugin.Enabled.Value = nextEnabled; Plugin.ResetHistory(); }
+            if (nextEnabled != Plugin.Enabled.Value) Plugin.SetEnabled(nextEnabled);
             if (GUI.Button(new Rect(x + 690, y + 355, 235, 28), "Retry upscaler", button)) Plugin.RetryUpscaler();
             int quality = Choice(x, y + 393, UpscalingPresentation.BackendName(BridgeSettings.RunningBackend) + " quality mode", Plugin.QualityMode.Value,
                 UpscalingOptions.QualityValues, UpscalingPresentation.QualityNames(BridgeSettings.RunningBackend), label, button);
@@ -45,7 +45,7 @@ internal static class UpscalingMenu
             {
                 Plugin.QualityMode.Value = quality;
                 Plugin.RenderScale.Value = UpscalingOptions.Scale(quality);
-                Plugin.ResetHistory();
+                Plugin.BumpHistory();
             }
             GUI.enabled = enabled;
             GUI.Label(new Rect(x + 25, y + 428, 900, 38),
@@ -56,7 +56,7 @@ internal static class UpscalingMenu
                 GUI.enabled = enabled && Plugin.Compatible && Plugin.NativeLoaded;
                 int preset = Choice(x, y + 471, "Model preset", Plugin.Preset.Value,
                     UpscalingOptions.PresetValues, UpscalingOptions.PresetNames, label, button);
-                if (preset != Plugin.Preset.Value) { Plugin.Preset.Value = preset; Plugin.ResetHistory(); }
+                if (preset != Plugin.Preset.Value) { Plugin.Preset.Value = preset; Plugin.BumpHistory(); }
                 GUI.enabled = enabled;
                 GUI.Label(new Rect(x + 25, y + 505, 900, 36), UpscalingPresentation.PresetHelp(Plugin.Preset.Value) + " The driver may override this hint.", small);
                 if (BridgeSettings.PresetOverride)

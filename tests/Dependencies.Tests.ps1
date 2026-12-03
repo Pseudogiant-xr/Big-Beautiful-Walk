@@ -16,10 +16,9 @@ try {
         [IO.File]::WriteAllText((Join-Path $game 'Big Walk.exe'),'Disposable file-operation fixture; never executed.')
         [IO.File]::WriteAllText((Join-Path $game 'GameAssembly.dll'),'Disposable game assembly sentinel.')
         $arguments=@{GamePath=$game;PackagePath=$PackagePath;DependencyDirectory=$DependencyDirectory;Features=@($feature)}
-        $expectedModel='6EB209E764F39872625DEBD6ABAF45E2BB6322F6F270F781F70C059AE30B3927'
+        $expectedModel='CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED'
         if ($feature -eq 'nr-local') {
             $arguments.Features=@('nr'); $arguments.NeuralModelPath=$NeuralModelPath
-            $expectedModel='CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED'
         }
         Invoke-BbwSetup @arguments -Mode Install | Out-Null
         $manifest=Get-Content -LiteralPath (Join-Path $game '.big-beautiful-walk/manifest.json') -Raw | ConvertFrom-Json

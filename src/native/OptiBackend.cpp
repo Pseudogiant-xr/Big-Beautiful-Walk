@@ -14,6 +14,9 @@ struct Exports {
     ngx::CreateFeatureFunction createFeature = nullptr;
     ngx::EvaluateFeatureFunction evaluateFeature = nullptr;
     ngx::ReleaseFeatureFunction releaseFeature = nullptr;
+    // Optional: used only to tear down state for a lost or replaced device.
+    ngx::DestroyParametersFunction destroyParameters = nullptr;
+    ngx::ShutdownFunction shutdown = nullptr;
 };
 
 bool attached = false;
@@ -53,6 +56,9 @@ bool Attach(const std::wstring& runtimeDirectory) {
         Resolve(module, "NVSDK_NGX_D3D11_CreateFeature", found.createFeature, missing);
         Resolve(module, "NVSDK_NGX_D3D11_EvaluateFeature", found.evaluateFeature, missing);
         Resolve(module, "NVSDK_NGX_D3D11_ReleaseFeature", found.releaseFeature, missing);
+        found.destroyParameters = reinterpret_cast<ngx::DestroyParametersFunction>(
+            GetProcAddress(module, "NVSDK_NGX_D3D11_DestroyParameters"));
+        found.shutdown = reinterpret_cast<ngx::ShutdownFunction>(GetProcAddress(module, "NVSDK_NGX_D3D11_Shutdown1"));
     }
     if (!module || missing) {
         Log("OptiScaler bridge is not loaded; AMD/Intel GPUs need the optional bridge from Setup");
@@ -72,7 +78,8 @@ bool Attach(const std::wstring& runtimeDirectory) {
 
 bool Initialize(ID3D11Device* device, const std::wstring& dataDirectory, const std::wstring& runtimeDirectory) {
     if (!Attach(runtimeDirectory)) return false;
-    // Initialised once per device, as on the NVIDIA path: a retry only repeats steps that failed.
+    // Initialised once per device, as on the NVIDIA path: a retry only repeats steps that failed,
+    // and Shutdown clears the state so that a replacement device initialises from the start.
     if (!ngxReady) {
         const auto result = opti.init("ab31a96d-e80e-46d7-b5c1-78f9636183ec", ngx::EngineTypeUnity, "6000.3.17f1",
             dataDirectory.c_str(), device, nullptr, ngx::SdkVersion);
@@ -147,6 +154,33 @@ bool Evaluate(ID3D11DeviceContext* context, const EvaluateInputs& inputs, unsign
 void Release() {
     opti.releaseFeature(feature);
     feature = nullptr;
+}
+
+void Shutdown(ID3D11Device* device) {
+    // The export table and the attached flag describe the loaded module, not the device, and are kept.
+    if (feature) {
+        const auto result = opti.releaseFeature(feature);
+        feature = nullptr;
+        Log("OptiScaler ReleaseFeature for device teardown result=0x%08x", result);
+    }
+    if (parameters) {
+        if (opti.destroyParameters) {
+            const auto result = opti.destroyParameters(parameters);
+            Log("OptiScaler DestroyParameters result=0x%08x", result);
+        } else {
+            Log("OptiScaler does not export NVSDK_NGX_D3D11_DestroyParameters; abandoning the parameter map.");
+        }
+        parameters = nullptr;
+    }
+    if (ngxReady) {
+        if (opti.shutdown) {
+            const auto result = opti.shutdown(device);
+            Log("OptiScaler NGX D3D11 shutdown result=0x%08x", result);
+        } else {
+            Log("OptiScaler does not export NVSDK_NGX_D3D11_Shutdown1; re-initialising without shutdown.");
+        }
+        ngxReady = false;
+    }
 }
 
 // Streamline frame-generation reporting is NVIDIA-only; the bridge has no equivalent query.

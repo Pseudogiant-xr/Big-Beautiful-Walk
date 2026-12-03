@@ -29,7 +29,7 @@ What Setup does:
 Two checkboxes add optional components. Both start unchecked.
 
 - **Bridge**: OptiScaler, plus the NVIDIA, AMD and Intel frame generation runtimes.
-- **Neural Rendering model**: RHI's community-hosted SF-v2 model, about 111 MiB, plus the bridge it needs. This is not an official NVIDIA SDK download.
+- **Neural Rendering model** (labelled **Download AI lighting model** in Setup): RHI's community NR 310.9.16 build for RTX 20, 30, 40 and 50 series GPUs, about 184 MiB, plus the bridge it needs. This is an unsigned, community-modified build, not an official NVIDIA SDK download. Its rendering in Big Walk has not yet been tested.
 
 On a PC without an NVIDIA GPU, Setup uses the AMD/Intel path: the bridge is required and its box is ticked and locked, the Neural Rendering box is disabled (it needs an NVIDIA RTX GPU), and NVIDIA-only downloads are skipped. The bridge starts with FSR 3.1 selected. If an `OptiScaler.ini` from an NVIDIA install is still there, Setup switches off DLSS, NVIDIA frame generation, Neural Rendering and OptiScaler's GPU spoofing in it, and keeps the previous copy in `.big-beautiful-walk/config-backups`.
 
@@ -37,7 +37,7 @@ On a PC with both an NVIDIA GPU and an AMD or Intel GPU (most gaming laptops), S
 
 `-GpuPath Nvidia` or `-GpuPath Bridge` on the command line overrides the detection.
 
-For NR 310.9.16, use **Use my NR 310.9.16 compatibility DLL...** to select your existing model before Install / Repair, or pass `-NeuralModelPath` in headless mode. Setup checks its exact supported hash. See [local import and repair](FRAME-GENERATION.md#nr-310916-local-import).
+For an offline install, use **Offline: use my NR 310.9.16 compatibility DLL...** to select a copy of the same DLL before Install / Repair, or pass `-NeuralModelPath` in headless mode. Setup checks its exact supported hash. The separate NR pack from the 0.8.1 release is no longer needed. Install / Repair upgrades an SF-v2 model that an earlier Setup installed, unless the file was edited. See [local import and repair](FRAME-GENERATION.md#nr-310916-local-import).
 
 Installing only the bridge does not add a Neural Rendering model. Once an optional component is installed, later repairs include it even if its box is unchecked. Frame generation and Neural Rendering stay off until you choose them: open **Home → Frame Gen** or **Neural**, make your choice, then quit the game normally and restart it.
 
@@ -96,6 +96,6 @@ Files needed in the dependency directory:
 | --- | --- |
 | Core | `bepinex.zip`, `nvngx_dlss.file` |
 | Bridge (`fg`) | Core files, plus `optiscaler_fg.zip`, `streamline_fg.zip`, `xess.zip`, `amd_fsr_loader.file`, `amd_fsr_framegeneration.file`, `amd_fsr_license.file`, `amd_fsr_notices.file` |
-| Neural Rendering (`nr`) | Bridge files, plus `nvidia_nr.zip` |
+| Neural Rendering (`nr`) | Bridge files, plus `nvidia_nr.zip` (RHI's `nvngx_dlssnr_310.9.16.zip`) |
 
 None of these runtime or model downloads are included in the release ZIP.

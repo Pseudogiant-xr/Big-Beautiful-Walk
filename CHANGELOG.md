@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased — experimental Proton installer
+## 0.8.7 — alpha
+
+### Changed
+
+- The optional Neural Rendering download is now RHI's community NR 310.9.16 build for RTX 20, 30, 40 and 50 series GPUs, the same DLL that 0.8.1 to 0.8.5 could only import. NVIDIA's signed 310.9.16 release contains GPU code for RTX 50 series only, so it is not used. Repair upgrades an SF-v2 model that Setup installed, and downloads a missing imported model again. The separate NR pack is no longer needed; local import stays for offline installs. Big Walk rendering with 310.9.16 is not yet verified.
+- Update the pinned runtimes to DLSS SR 310.9.16, Streamline 2.14.16 (FG 310.9.16), OptiScaler-DLSS5 1.3.0 and AMD FSR SDK 2.4.0. Downloads and installer hash checks pass; in-game checks are pending.
+- The native DLLs are built with Visual Studio 2026. Install or repair the latest Visual C++ x64 runtime if the plugin reports that a native DLL could not load.
+
+### Fixed
+
+- Setup deletes its transaction backups once an install, repair or uninstall finishes, and removes ones left by earlier versions. Before, uninstall could leave hundreds of MB in `.big-beautiful-walk`.
+- Setup runs from OneDrive-synced folders such as Desktop and Documents.
+- The plugin accepts a Steam library behind a junction or mounted folder, as Setup already did. On AMD/Intel it no longer calls a correct OptiScaler `version.dll` unrecognised there.
+- A failing menu, profile save, performance capture or plant-shadow update no longer stops upscaling. Each part logs its own error and is switched off for the session only if it keeps failing. A read-only profile shows a notice; changes still apply for the session.
+- Changing the far clip no longer silently restarts a stopped upscaler.
+- The native plugin recovers by itself after the graphics device is lost or replaced, for example after a driver reset, once Unity provides a working device, up to three times per session. It logs the reason the device was lost.
+- `native.log` is kept from one launch to the next as `native.log.old`, starts with a session header, and no longer gains a line every frame while F9 bypasses reconstruction.
+- Proton: uninstalling and then installing again works after the game has been played. Kept settings and the shared loader are recorded and reused.
+
+### Added — experimental Proton installer
 
 - Add a separate Python/Steam Proton installer for the existing Windows payload, with explicit NVIDIA DLSS and AMD/Intel FSR 3.1/XeSS paths. It verifies pinned downloads and release checksums, refuses conflicting files, and records ownership before publishing files for interrupted-install recovery.
 - Preserve reused files, edited configurations and other plugins' shared loader during removal. Keep Linux and Windows installer ownership separate; no native Linux renderer or tested Proton rendering is claimed.

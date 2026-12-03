@@ -2,7 +2,7 @@
 
 The alpha uses the tested rendering integration and downloads its dependencies from upstream. It keeps each component's licence and credits. There is no custom OptiScaler fork and no vendor contact. Publishing is the maintainer's decision. This page is not an exhaustive legal clearance or a vendor approval.
 
-NR 310.9.16 can also be imported from a user-supplied, hash-verified compatibility DLL. This runtime is not bundled or downloaded automatically; its Big Walk rendering is unverified. See [local import](FRAME-GENERATION.md#nr-310916-local-import) and [provenance](licenses/RHI-Neural-Rendering-NOTICE.md#nr-310916-local-import).
+Setup's optional Neural Rendering (NR) download is now RHI's community NR 310.9.16 build for RTX 20 to 50 series GPUs. It is not bundled in the release ZIP, and its Big Walk rendering is unverified. Offline installs can import the same hash-verified DLL instead. See [local import](FRAME-GENERATION.md#nr-310916-local-import) and [provenance](licenses/RHI-Neural-Rendering-NOTICE.md).
 
 ## Rights and attribution
 
@@ -18,7 +18,7 @@ NR 310.9.16 can also be imported from a user-supplied, hash-verified compatibili
 | LGPL loader libraries | BepInEx/Il2CppInterop are external shared references. Their notices and replacement/debugging freedoms are kept. | If a future package conveys their binaries, keep that mechanism and meet the source-delivery obligations. |
 | Native/prebuilt provenance | The loader's Dobby DLL matches BepInEx/Dobby v1.0.5 byte for byte. Its source pin and Apache licence are recorded. | Source correspondence for OptiScaler's linked prebuilt libraries is incomplete. Do not present direct downloads as an exhaustive source or rights claim. |
 | Additional credits | Detours, JSON, Anti-Lag 2 and LatencyFleX notices add to the existing inventory. | After any change, recheck the actual frozen ZIP and the installed notice payload. Attribution does not cure a missing permission. |
-| NR model | A separate opt-in downloads the hash-pinned RHI community SF-v2 model. It stays outside the repository and ZIP, and starts disabled. | It matches the previously tested model exactly. It is unsigned and its archive has no licence. It is not claimed to be an official NVIDIA download, to have a distribution grant, or to be the latest model. |
+| NR model | A separate opt-in downloads the hash-pinned RHI community NR 310.9.16 build for RTX 20 to 50 series GPUs. It stays outside the repository and ZIP, and starts disabled. Offline installs can import the same DLL. | It is a community-modified build and has not been tested in Big Walk; only the earlier SF-v2 310.8 model was. It is unsigned, and neither its archive nor the RHI runtime repository has a licence. It is not claimed to be an official NVIDIA download, to have a distribution grant, or to be the latest model. |
 
 The [licensing assessment](LICENSING.md) separates binding clauses, interpretations and options. It does not treat every factual vendor reference as a request for marketing approval. It also does not treat a mod DLL as automatically prohibited standalone SDK distribution.
 

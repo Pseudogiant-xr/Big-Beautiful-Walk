@@ -31,7 +31,7 @@ internal static class VegetationShadows
     internal static Func<float> Distance = () => 2000;
     internal static Func<float> FadeWidth = () => 50;
     private static float _lastMin = float.NaN, _lastMax = float.NaN;
-    private static bool _internalCall, _wasEnabled, _materialApplied;
+    private static bool _internalCall, _wasEnabled, _materialApplied, _fileLogFailed;
     private static bool _reportedMaterials;
     private static float _nextScan;
     private static IntPtr _reportedManager;
@@ -49,11 +49,21 @@ internal static class VegetationShadows
             postfix: new HarmonyMethod(typeof(VegetationShadows), nameof(FadePostfix)));
     }
 
+    // Best-effort: Tick and the restore paths log from their error handlers, so a failing append must not throw.
     private static void Log(string message)
     {
         Plugin.Instance.Log.LogInfo("Vegetation shadows: " + message);
-        File.AppendAllText(Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS", "vegetation.log"),
-            DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message + Environment.NewLine);
+        if (_fileLogFailed) return;
+        try
+        {
+            File.AppendAllText(Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS", "vegetation.log"),
+                DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message + Environment.NewLine);
+        }
+        catch (Exception error)
+        {
+            _fileLogFailed = true;
+            Plugin.Instance.Log.LogWarning("Vegetation shadows: vegetation.log is not writable; using the BepInEx log only. " + error.Message);
+        }
     }
     private static float WantedDistance => Mathf.Clamp(float.IsFinite(Distance()) ? Distance() : 2000, 1, 20000);
     private static float WantedWidth => Mathf.Clamp(float.IsFinite(FadeWidth()) ? FadeWidth() : 50, 1, WantedDistance);

@@ -28,6 +28,7 @@ bool Attach(const std::wstring&) { return true; }
 bool Initialize(ID3D11Device* device, const std::wstring& dataDirectory, const std::wstring& runtimeDirectory) {
     // NGX is initialized once per device. A retry never calls Init again; it fetches capability
     // parameters only if that failed before, and otherwise re-reads the cached availability.
+    // Shutdown clears both so that a replacement device initializes from the start.
     if (!ngxReady) {
         const wchar_t* paths[] = {runtimeDirectory.c_str()};
         NVSDK_NGX_FeatureCommonInfo info{};
@@ -98,6 +99,26 @@ bool Evaluate(ID3D11DeviceContext* context, const EvaluateInputs& inputs, unsign
 void Release() {
     NVSDK_NGX_D3D11_ReleaseFeature(feature);
     feature = nullptr;
+}
+
+void Shutdown(ID3D11Device* device) {
+    // Order matters: the feature and the capability parameters belong to the NGX instance that
+    // Shutdown1 destroys. Every pointer and flag is cleared even if a call fails.
+    if (feature) {
+        const auto result = NVSDK_NGX_D3D11_ReleaseFeature(feature);
+        feature = nullptr;
+        Log("DLSS ReleaseFeature for device teardown result=0x%08x", unsigned(result));
+    }
+    if (parameters) {
+        const auto result = NVSDK_NGX_D3D11_DestroyParameters(parameters);
+        parameters = nullptr;
+        Log("DLSS DestroyParameters result=0x%08x", unsigned(result));
+    }
+    if (ngxReady) {
+        const auto result = NVSDK_NGX_D3D11_Shutdown1(device);
+        ngxReady = false;
+        Log("NGX D3D11 shutdown result=0x%08x", unsigned(result));
+    }
 }
 
 void ReportFrameGeneration(unsigned long long evaluations) {

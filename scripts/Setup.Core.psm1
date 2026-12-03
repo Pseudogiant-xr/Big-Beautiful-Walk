@@ -58,7 +58,11 @@ function Get-BbwMutexName([string]$GamePath) {
     return 'Local\BigBeautifulWalk-' + $key
 }
 
-function Resolve-BbwPath([string]$Root, [string]$Relative) {
+function Resolve-BbwSourcePath([string]$Root, [string]$Relative) {
+    # Read-only release and offline dependency files: the path must stay inside its root, but
+    # links are allowed. Cloud-synced folders such as OneDrive can mark their items as reparse
+    # points, and nothing below these roots is ever written. Use Resolve-BbwPath for anything
+    # under the game folder, the installer state or the staging folder.
     if ([string]::IsNullOrWhiteSpace($Relative) -or [IO.Path]::IsPathRooted($Relative) -or $Relative.Contains(':')) { throw "Unsafe relative path: $Relative" }
     foreach ($segment in ($Relative -split '[\\/]')) {
         if ($segment -and ($segment.EndsWith('.') -or $segment.EndsWith(' ') -or $segment -match '["<>|?*]' -or $segment -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)')) { throw "Unsafe Windows path segment: $Relative" }
@@ -66,6 +70,12 @@ function Resolve-BbwPath([string]$Root, [string]$Relative) {
     $base = [IO.Path]::GetFullPath($Root).TrimEnd('\','/')
     $path = [IO.Path]::GetFullPath((Join-Path $base $Relative))
     if (-not $path.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw "Path escapes its directory: $Relative" }
+    return $path
+}
+
+function Resolve-BbwPath([string]$Root, [string]$Relative) {
+    $base = [IO.Path]::GetFullPath($Root).TrimEnd('\','/')
+    $path = Resolve-BbwSourcePath $Root $Relative
     # Check only the components below the chosen root. Folders above it (a Steam library
     # behind a junction, a synced Desktop) are the user's choice and are not written to.
     $cursor = $path
@@ -361,7 +371,7 @@ function Invoke-BbwDownloadRequest([uri]$Uri, [string]$Destination, [int]$Timeou
     $request.PreAuthenticate=$false
     $request.Timeout=$TimeoutMilliseconds
     $request.ReadWriteTimeout=$TimeoutMilliseconds
-    $request.UserAgent='BigBeautifulWalk-Setup/0.8.5'
+    $request.UserAgent='BigBeautifulWalk-Setup/0.8.7'
     $response=$null
     $elapsed=[Diagnostics.Stopwatch]::StartNew()
     try {
@@ -434,34 +444,34 @@ function Get-BbwStage([string]$PackagePath, [string]$Stage, [string]$DependencyD
     $plugins = @('BigWalkDLSS.dll','BigWalkBridgeNative.dll')
     if ($GpuPath -eq 'nvidia') { $plugins += 'BigWalkDLSSNative.dll' }
     foreach ($name in $plugins) {
-        $source = Resolve-BbwPath $PackagePath "payload/BigWalkDLSS/$name"
+        $source = Resolve-BbwSourcePath $PackagePath "payload/BigWalkDLSS/$name"
         if (-not [IO.File]::Exists($source)) { throw "Release payload is incomplete: missing $name. Extract the complete release ZIP and run Setup.cmd again." }
         $items.Add([pscustomobject]@{ Source=$source; Target="BepInEx/plugins/BigWalkDLSS/$name"; FreshOnly=$false; Role='plugin' })
     }
     foreach ($name in @('ui-landscape.png','ui-border.png')) {
-        $artwork = Resolve-BbwPath $PackagePath ('packaging/'+$name)
+        $artwork = Resolve-BbwSourcePath $PackagePath ('packaging/'+$name)
         if ([IO.File]::Exists($artwork)) {
             $items.Add([pscustomobject]@{ Source=$artwork; Target=('BepInEx/plugins/BigWalkDLSS/'+$name); FreshOnly=$false; Role='plugin' })
         }
     }
     foreach ($name in @('LICENSE','NOTICE','THIRD_PARTY_NOTICES.md')) {
-        $source = Resolve-BbwPath $PackagePath $name
+        $source = Resolve-BbwSourcePath $PackagePath $name
         if (-not [IO.File]::Exists($source)) { throw "Release notices are incomplete: missing $name. Extract the complete release ZIP and retry." }
         $items.Add([pscustomobject]@{ Source=$source; Target="BepInEx/BigWalkDLSS/notices/$name"; FreshOnly=$false; Role='notices' })
     }
     foreach ($name in @('LICENSING.md','RELEASE-CHECKLIST.md','UPSCALERS.md')) {
-        $source = Resolve-BbwPath $PackagePath "docs/$name"
+        $source = Resolve-BbwSourcePath $PackagePath "docs/$name"
         if (-not [IO.File]::Exists($source)) { throw "Release notices are incomplete: missing docs/$name. Extract the complete release ZIP and retry." }
         $items.Add([pscustomobject]@{ Source=$source; Target="BepInEx/BigWalkDLSS/notices/docs/$name"; FreshOnly=$false; Role='notices' })
     }
-    $licenses = Resolve-BbwPath $PackagePath 'docs/licenses'
+    $licenses = Resolve-BbwSourcePath $PackagePath 'docs/licenses'
     if (-not [IO.Directory]::Exists($licenses)) { throw 'Release licenses are missing. Extract the complete release ZIP and retry.' }
     foreach ($file in Get-ChildItem -LiteralPath $licenses -Recurse -File) {
         $relative = $file.FullName.Substring($licenses.Length + 1).Replace('\','/')
-        $source = Resolve-BbwPath $licenses $relative
+        $source = Resolve-BbwSourcePath $licenses $relative
         $items.Add([pscustomobject]@{ Source=$source; Target="BepInEx/BigWalkDLSS/notices/docs/licenses/$relative"; FreshOnly=$false; Role='notices' })
     }
-    $lock = Read-BbwJson (Resolve-BbwPath $PackagePath 'packaging/dependencies.lock.json')
+    $lock = Read-BbwJson (Resolve-BbwSourcePath $PackagePath 'packaging/dependencies.lock.json')
     if (-not $lock -or -not $lock.PSObject.Properties['SchemaVersion'] -or $lock.SchemaVersion -ne 1 -or -not $lock.PSObject.Properties['Dependencies']) { throw 'Dependency lock is missing or incomplete. This alpha cannot install until official dependency URLs and SHA256 hashes are supplied in packaging/dependencies.lock.json.' }
     # NVIDIA-only runtimes (DLSS, DLSS-G, the NR model) are never installed on the AMD/Intel path.
     $available = @($lock.Dependencies | Where-Object { $GpuPath -eq 'nvidia' -or -not ($_.PSObject.Properties['Vendor'] -and $_.Vendor -eq 'nvidia') })
@@ -493,7 +503,7 @@ function Get-BbwStage([string]$PackagePath, [string]$Stage, [string]$DependencyD
         if (-not [uri]::TryCreate([string]$dep.Url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $dep.SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or $dep.Archive -notin @('zip','file') -or -not @($dep.Files).Count) { throw "Locked dependency '$($dep.Id)' lacks a valid HTTPS URL, SHA256 hash or file map." }
         $download = Resolve-BbwPath $Stage "$($dep.Id).$($dep.Archive)"
         if ($DependencyDirectory) {
-            $offline = Resolve-BbwPath $DependencyDirectory "$($dep.Id).$($dep.Archive)"
+            $offline = Resolve-BbwSourcePath $DependencyDirectory "$($dep.Id).$($dep.Archive)"
             if (-not [IO.File]::Exists($offline)) { throw "Offline dependency is missing: $($dep.Id).$($dep.Archive). No game files were changed." }
             [IO.File]::Copy($offline, $download)
         } else {
@@ -514,12 +524,12 @@ function Get-BbwStage([string]$PackagePath, [string]$Stage, [string]$DependencyD
         if ($default[0] -eq 'OptiScaler.ini' -and $Features -notcontains 'fg') { continue }
         if ($default[0] -eq 'OptiScaler.ini' -and $GpuPath -eq 'bridge') {
             # FSR defaults without DXGI spoofing; the NVIDIA default would select DLSS.
-            $source = Resolve-BbwPath $PackagePath 'payload/defaults/OptiScaler.bridge.ini'
+            $source = Resolve-BbwSourcePath $PackagePath 'payload/defaults/OptiScaler.bridge.ini'
             if (-not [IO.File]::Exists($source)) { throw 'Release payload is incomplete: missing payload/defaults/OptiScaler.bridge.ini. Extract the complete release ZIP and run Setup.cmd again.' }
             $items.Add([pscustomobject]@{ Source=$source; Target=$default[1]; FreshOnly=$true; Role='config' })
             continue
         }
-        $source = Resolve-BbwPath $PackagePath ('payload/defaults/' + $default[0])
+        $source = Resolve-BbwSourcePath $PackagePath ('payload/defaults/' + $default[0])
         if ([IO.File]::Exists($source)) { $items.Add([pscustomobject]@{ Source=$source; Target=$default[1]; FreshOnly=$true; Role='config' }) }
     }
     return $items.ToArray()
@@ -528,8 +538,10 @@ function Get-BbwStage([string]$PackagePath, [string]$Stage, [string]$DependencyD
 function Restore-BbwTransaction([string]$GamePath) {
     $state = Resolve-BbwPath $GamePath '.big-beautiful-walk'
     $journalPath = Resolve-BbwPath $state 'journal.json'
-    $journal = Read-BbwJson $journalPath
-    if (-not $journal) { return }
+    if (-not (Test-Path -LiteralPath $journalPath)) { return }
+    # An empty, shapeless or non-file journal cannot say what to roll back, so nothing may replace it.
+    $journal = if ([IO.File]::Exists($journalPath)) { Read-BbwJson $journalPath } else { $null }
+    if (-not $journal -or -not $journal.PSObject.Properties['Actions']) { throw 'Interrupted setup needs manual attention: the recovery journal .big-beautiful-walk/journal.json is empty or unreadable. Preserve .big-beautiful-walk; see Diagnose.' }
     # Refuse all recovery if even one file changed outside this transaction.
     foreach ($action in @($journal.Actions)) {
         $target = Resolve-BbwPath $GamePath $action.Target
@@ -552,6 +564,68 @@ function Restore-BbwTransaction([string]$GamePath) {
     if ($journal.PreviousManifest) { [IO.File]::WriteAllText($manifest, [string]$journal.PreviousManifest, (New-Object Text.UTF8Encoding($false))) }
     elseif ([IO.File]::Exists($manifest)) { [IO.File]::Delete($manifest) }
     [IO.File]::Delete($journalPath)
+}
+
+function Remove-BbwPlainFolder([string]$Path) {
+    # Deletes ordinary files and folders only. A link or junction anywhere inside leaves the
+    # whole folder in place, so no deletion can reach anything outside it.
+    $root=New-Object IO.DirectoryInfo $Path
+    if (-not $root.Exists -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $directories=New-Object 'Collections.Generic.List[string]'
+    $files=New-Object 'Collections.Generic.List[IO.FileInfo]'
+    $pending=New-Object 'Collections.Generic.Stack[IO.DirectoryInfo]'
+    $pending.Push($root)
+    while ($pending.Count) {
+        $directory=$pending.Pop()
+        $directories.Add($directory.FullName)
+        foreach ($item in $directory.GetFileSystemInfos()) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+            if ($item -is [IO.DirectoryInfo]) { $pending.Push($item) } else { $files.Add($item) }
+        }
+    }
+    foreach ($file in $files) {
+        # Transaction backups copy the attributes of read-only game files.
+        if ($file.Attributes -band [IO.FileAttributes]::ReadOnly) { $file.Attributes=[IO.FileAttributes]::Normal }
+        $file.Delete()
+    }
+    # Every folder was listed after its parent, so reverse order removes children first.
+    for ($index=$directories.Count-1; $index -ge 0; $index--) { [IO.Directory]::Delete($directories[$index],$false) }
+    return $true
+}
+
+function Clear-BbwTransactions([string]$GamePath) {
+    # Transaction backups are needed only while a journal can still roll them back. While any
+    # journal exists, including one that cannot be read, every transaction folder is kept.
+    # Called only while holding the game's setup lock. Best effort: a committed or recovered
+    # operation is never reported as failed because a backup copy could not be deleted, and a
+    # later run retries.
+    try {
+        $state=Resolve-BbwPath $GamePath '.big-beautiful-walk'
+        if (-not [IO.Directory]::Exists($state)) { return }
+        if (Test-Path -LiteralPath (Resolve-BbwPath $state 'journal.json')) { return }
+        $transactions=Resolve-BbwPath $state 'transactions'
+        if ([IO.Directory]::Exists($transactions)) {
+            # Original-file backups live in backups/, but never delete a folder a manifest names.
+            $referenced=@{}
+            $manifest=Read-BbwJson (Resolve-BbwPath $state 'manifest.json')
+            if ($manifest -and $manifest.PSObject.Properties['Entries']) {
+                foreach ($entry in @($manifest.Entries)) {
+                    if ($entry.PSObject.Properties['Backup'] -and $entry.Backup -and ([string]$entry.Backup).Replace('\','/') -match '^transactions/([^/]+)/') { $referenced[$Matches[1].ToLowerInvariant()]=$true }
+                }
+            }
+            foreach ($folder in @((New-Object IO.DirectoryInfo $transactions).GetDirectories())) {
+                if ($referenced.ContainsKey($folder.Name.ToLowerInvariant())) { continue }
+                try { [void](Remove-BbwPlainFolder (Resolve-BbwPath $state ('transactions/' + $folder.Name))) }
+                catch { Write-Warning "Setup could not remove an old transaction backup: $($folder.FullName)" }
+            }
+            if (-not @((New-Object IO.DirectoryInfo $transactions).GetFileSystemInfos()).Count) { [IO.Directory]::Delete($transactions,$false) }
+        }
+        # Without a manifest or journal, an empty state folder records nothing. Never recursive:
+        # config backups and backups of original files keep it in place.
+        if (-not [IO.File]::Exists((Resolve-BbwPath $state 'manifest.json')) -and -not @((New-Object IO.DirectoryInfo $state).GetFileSystemInfos()).Count) {
+            [IO.Directory]::Delete($state,$false)
+        }
+    } catch { Write-Warning "Setup could not remove old transaction backups in .big-beautiful-walk: $($_.Exception.Message)" }
 }
 
 function Invoke-BbwSetup {
@@ -611,6 +685,8 @@ function Invoke-BbwSetup {
         try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked=$true }
         if (-not $locked) { throw 'Another setup is using this game. Close it and try again.' }
         Restore-BbwTransaction $GamePath
+        # Backups left by earlier versions or by an interruption before a journal was written.
+        Clear-BbwTransactions $GamePath
         $manifest = Read-BbwJson $manifestPath
         $owned = @{}
         if ($manifest) {
@@ -634,25 +710,23 @@ function Invoke-BbwSetup {
             }
             # Repair components already recorded as ours, even when the optional
             # checkbox was not selected again. File presence is not ownership.
-            $dependencyLock = Read-BbwJson (Resolve-BbwPath $PackagePath 'packaging/dependencies.lock.json')
+            $dependencyLock = Read-BbwJson (Resolve-BbwSourcePath $PackagePath 'packaging/dependencies.lock.json')
             if ($dependencyLock -and $dependencyLock.PSObject.Properties['Dependencies']) {
                 $roles = @($owned.Values | Where-Object { $_.PSObject.Properties['Role'] } | ForEach-Object { [string]$_.Role })
                 $Features = @(Get-BbwRepairFeatures $dependencyLock.Dependencies $Features $roles)
             }
             # An NR model owned from an earlier NVIDIA install stays owned but is not repaired here.
             if ($gpu -eq 'bridge') { $Features = @($Features | Where-Object { $_ -ne 'nr' }) }
-            # Keep an owned imported model on repair instead of downgrading to the old download.
-            # The ownership checks above reject edited files before any bytes are staged.
+            # Keep an owned imported model on repair instead of downloading it again. A missing
+            # one is repaired from the pinned download. The ownership checks above reject
+            # edited files before any bytes are staged.
             if (-not $NeuralModelPath -and $gpu -eq 'nvidia' -and $owned.ContainsKey('OptiScaler/nvngx_dlssnr.dll')) {
                 $nrDependency = @($dependencyLock.Dependencies | Where-Object { $_.Id -eq 'nvidia_nr' })
                 $installedModel = Resolve-BbwPath $GamePath 'OptiScaler/nvngx_dlssnr.dll'
                 if ($nrDependency.Count -eq 1 -and $nrDependency[0].PSObject.Properties['LocalModelSHA256'] -and
                     $owned['OptiScaler/nvngx_dlssnr.dll'].InstalledHash -eq $nrDependency[0].LocalModelSHA256 -and
+                    (Test-Path -LiteralPath $installedModel -PathType Leaf) -and
                     (Get-BbwHash $installedModel) -eq $nrDependency[0].LocalModelSHA256) { $NeuralModelPath = $installedModel }
-                elseif ($nrDependency.Count -eq 1 -and $nrDependency[0].PSObject.Properties['LocalModelSHA256'] -and
-                    $owned['OptiScaler/nvngx_dlssnr.dll'].InstalledHash -eq $nrDependency[0].LocalModelSHA256) {
-                    throw 'The imported NR 310.9.16 model is missing. Select its DLL again with -NeuralModelPath to repair it; no game files were changed.'
-                }
             }
             $items = @(Get-BbwStage $PackagePath $stage $DependencyDirectory $Features $gpu $NeuralModelPath)
             $targets = @{}
@@ -750,9 +824,11 @@ function Invoke-BbwSetup {
             $applied++
             if ($FaultAfter -gt 0 -and $applied -eq $FaultAfter) { throw 'Injected transaction failure.' }
         }
-        if ($Mode -eq 'Install' -or $entries.Count -gt 0) { Write-BbwJson $manifestPath ([pscustomobject]@{ SchemaVersion=1; Version='0.8.5'; Entries=@($entries.ToArray()) }) }
+        if ($Mode -eq 'Install' -or $entries.Count -gt 0) { Write-BbwJson $manifestPath ([pscustomobject]@{ SchemaVersion=1; Version='0.8.7'; Entries=@($entries.ToArray()) }) }
         elseif ([IO.File]::Exists($manifestPath)) { [IO.File]::Delete($manifestPath) }
+        # Deleting the journal commits the operation; only then are its backups disposable.
         [IO.File]::Delete($journalPath)
+        Clear-BbwTransactions $GamePath
         if ($Mode -eq 'Install') {
             $settingsNote=''
             $hybrid=$gpu -eq 'nvidia' -and $GpuPath -eq 'Auto' -and (Test-BbwHybridGpu)
@@ -767,17 +843,20 @@ function Invoke-BbwSetup {
             elseif ($Features -contains 'fg') { $message+=' The optional upscaler and Frame Generation bridge was installed or repaired. Fresh defaults leave Frame Generation off; Neural Rendering also starts off. Open Home, then Frame Gen or Neural; see docs/FRAME-GENERATION.md for restart and comparison steps.' }
             if ($Features -contains 'nr') {
                 if ($NeuralModelPath) { $message+=' The local NR 310.9.16 compatibility model was installed or repaired; this does not enable Neural Rendering.' }
-                else { $message+=' The community RHI SF-v2 Neural Rendering model was installed or repaired; this does not enable Neural Rendering.' }
+                else { $message+=' The community RHI NR 310.9.16 model (RTX 20 to 50 series build) was installed or repaired; this does not enable Neural Rendering.' }
             }
             $message+=$settingsNote
             if ($gpu -eq 'nvidia' -and $GpuPath -eq 'Auto' -and $Features -notcontains 'fg' -and (Test-BbwHybridGpu)) { $message+=' This PC also has an AMD or Intel GPU. If Windows runs Big Walk on it, the mod needs the bridge: run Setup again and tick it, or set Windows to use the NVIDIA GPU for Big Walk.' }
             return $message
         }
-        return 'Uninstall completed. Your settings, saves and other mods were preserved; installer backups remain in .big-beautiful-walk.'
+        $message='Uninstall completed. Your settings, saves and other mods were preserved.'
+        if ([IO.Directory]::Exists($state)) { $message+=' Remaining installer records and settings backups are in .big-beautiful-walk.' }
+        return $message
     } catch {
         $failure = $_.Exception.Message
         if ($locked) {
             try { Restore-BbwTransaction $GamePath } catch { throw "$failure Recovery stopped safely: $($_.Exception.Message)" }
+            Clear-BbwTransactions $GamePath
         }
         throw $failure
     } finally {

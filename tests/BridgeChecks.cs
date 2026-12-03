@@ -49,55 +49,89 @@ foreach (string ambiguous in new[] {
     Reject(() => new IniSettings(Encoding.UTF8.GetBytes(ambiguous)).WithValue("Upscalers", "Dx11Upscaler", "xess_12"), "Ambiguous target key or section accepted");
 
 string root = Path.Combine(Path.GetTempPath(), "big-walk-bridge-checks-" + Guid.NewGuid().ToString("N"));
-Directory.CreateDirectory(root);
-try
+var links = new System.Collections.Generic.List<string>();
+// A Windows junction, or a symbolic link elsewhere. False only where the platform denies links.
+bool Link(string link, string target)
 {
-    string path = Path.Combine(root, "OptiScaler.ini"), backup = Path.Combine(root, "backups");
-    File.WriteAllBytes(path, bytes);
-    IniSettings.SaveAtomic(path, bytes, changed, backup);
-    Check(File.ReadAllBytes(path).SequenceEqual(changed), "Atomic edit did not replace the intended bytes");
-    Check(Directory.GetFiles(backup).Length == 1, "Original was not backed up exactly once");
-    Check(File.ReadAllBytes(Directory.GetFiles(backup)[0]).SequenceEqual(bytes), "Original backup differs");
-    Reject(() => IniSettings.SaveAtomic(path, bytes, ownership, backup), "Stale snapshot overwrote external changes");
-    Check(File.ReadAllBytes(path).SequenceEqual(changed), "Stale edit changed the file");
-    Check(Directory.GetFiles(backup).Length == 1, "Failed stale edit created an extra backup");
-    File.WriteAllBytes(path, bytes);
-    IniSettings.SaveAtomic(path, bytes, ownership, backup);
-    Check(Directory.GetFiles(backup).Length == 1, "Identical original snapshot backed up more than once");
-    string blocker = Path.Combine(root, "not-a-directory");
-    File.WriteAllText(blocker, "blocked");
-    Reject(() => IniSettings.SaveAtomic(path, ownership, changed, blocker), "Backup failure did not abort the write");
-    Check(File.ReadAllBytes(path).SequenceEqual(ownership), "Backup failure changed the target");
-    Check(Directory.GetFiles(root, "*.tmp").Length == 0, "Temporary INI leaked");
-    string link = Path.Combine(root, "linked-backups");
-    bool linked = false;
     if (OperatingSystem.IsWindows())
     {
         var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add("-NoProfile");
         start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-Command");
-        start.ArgumentList.Add("New-Item -ItemType Junction -Path '" + link.Replace("'", "''") + "' -Target '" + backup.Replace("'", "''") + "' -ErrorAction Stop | Out-Null");
+        start.ArgumentList.Add("New-Item -ItemType Junction -Path '" + link.Replace("'", "''") + "' -Target '" + target.Replace("'", "''") + "' -ErrorAction Stop | Out-Null");
         using var process = Process.Start(start) ?? throw new Exception("Could not start junction fixture creator");
         process.WaitForExit();
         Check(process.ExitCode == 0, "Could not create Windows junction fixture");
-        linked = true;
+        links.Add(link);
+        return true;
     }
-    else
+    try { Directory.CreateSymbolicLink(link, target); links.Add(link); return true; }
+    catch (UnauthorizedAccessException) { Console.WriteLine("Reparse fixture unavailable: this platform denies symbolic-link creation."); }
+    catch (PlatformNotSupportedException) { Console.WriteLine("Reparse fixture unavailable on this platform."); }
+    return false;
+}
+Directory.CreateDirectory(root);
+try
+{
+    string path = Path.Combine(root, "OptiScaler.ini"), backup = Path.Combine(root, "backups");
+    File.WriteAllBytes(path, bytes);
+    IniSettings.SaveAtomic(root, path, bytes, changed, root, backup);
+    Check(File.ReadAllBytes(path).SequenceEqual(changed), "Atomic edit did not replace the intended bytes");
+    Check(Directory.GetFiles(backup).Length == 1, "Original was not backed up exactly once");
+    Check(File.ReadAllBytes(Directory.GetFiles(backup)[0]).SequenceEqual(bytes), "Original backup differs");
+    Reject(() => IniSettings.SaveAtomic(root, path, bytes, ownership, root, backup), "Stale snapshot overwrote external changes");
+    Check(File.ReadAllBytes(path).SequenceEqual(changed), "Stale edit changed the file");
+    Check(Directory.GetFiles(backup).Length == 1, "Failed stale edit created an extra backup");
+    File.WriteAllBytes(path, bytes);
+    IniSettings.SaveAtomic(root, path, bytes, ownership, root, backup);
+    Check(Directory.GetFiles(backup).Length == 1, "Identical original snapshot backed up more than once");
+    string blocker = Path.Combine(root, "not-a-directory");
+    File.WriteAllText(blocker, "blocked");
+    Reject(() => IniSettings.SaveAtomic(root, path, ownership, changed, root, blocker), "Backup failure did not abort the write");
+    Check(File.ReadAllBytes(path).SequenceEqual(ownership), "Backup failure changed the target");
+    Check(Directory.GetFiles(root, "*.tmp").Length == 0, "Temporary INI leaked");
+    Reject(() => IniSettings.RejectReparsePath(Path.Combine(root, "backups"), path), "A path outside its root was accepted");
+    string link = Path.Combine(root, "linked-backups");
+    if (Link(link, backup))
     {
-        try { Directory.CreateSymbolicLink(link, backup); linked = true; }
-        catch (UnauthorizedAccessException) { Console.WriteLine("Reparse fixture unavailable: this platform denies symbolic-link creation."); }
-        catch (PlatformNotSupportedException) { Console.WriteLine("Reparse fixture unavailable on this platform."); }
-    }
-    if (linked)
-    {
-        Reject(() => IniSettings.SaveAtomic(path, ownership, changed, link), "Linked backup directory accepted");
+        Reject(() => IniSettings.SaveAtomic(root, path, ownership, changed, root, link), "Linked backup directory accepted");
         Check(File.ReadAllBytes(path).SequenceEqual(ownership), "Linked backup refusal changed the target");
-        Directory.Delete(link);
+
+        // A Steam library behind a junction, as Setup accepts: links above the game root are the
+        // user's choice, while links below the game root or the backup root are still refused.
+        string library = Path.Combine(root, "library"), game = Path.Combine(library, "steamapps", "common", "Big Walk");
+        Directory.CreateDirectory(game);
+        Check(Link(Path.Combine(root, "junctioned-library"), library), "Library junction fixture unavailable");
+        string linkedGame = Path.Combine(root, "junctioned-library", "steamapps", "common", "Big Walk");
+        string linkedIni = Path.Combine(linkedGame, "OptiScaler.ini"), backupRoot = Path.Combine(linkedGame, "BepInEx", "BigWalkDLSS");
+        File.WriteAllBytes(linkedIni, bytes);
+        IniSettings.RejectReparsePath(linkedGame, linkedIni);
+        IniSettings.SaveAtomic(linkedGame, linkedIni, bytes, changed, backupRoot, Path.Combine(backupRoot, "config-backups"));
+        Check(File.ReadAllBytes(Path.Combine(game, "OptiScaler.ini")).SequenceEqual(changed), "Settings behind a junctioned library were not saved");
+        Check(Directory.GetFiles(Path.Combine(game, "BepInEx", "BigWalkDLSS", "config-backups")).Length == 1, "Backup behind a junctioned library was not written");
+        Check(Link(Path.Combine(root, "junctioned-game"), game), "Game-root junction fixture unavailable");
+        IniSettings.RejectReparsePath(Path.Combine(root, "junctioned-game"), Path.Combine(root, "junctioned-game", "OptiScaler.ini"));
+        string elsewhere = Path.Combine(root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        File.WriteAllBytes(Path.Combine(elsewhere, "OptiScaler.ini"), changed);
+        Check(Link(Path.Combine(game, "OptiScaler"), elsewhere), "Below-root junction fixture unavailable");
+        Reject(() => IniSettings.RejectReparsePath(linkedGame, Path.Combine(linkedGame, "OptiScaler", "libxess.dll")), "Junction below a junctioned game root accepted");
+        Reject(() => IniSettings.SaveAtomic(linkedGame, Path.Combine(linkedGame, "OptiScaler", "OptiScaler.ini"), changed, ownership, backupRoot, Path.Combine(backupRoot, "config-backups")),
+            "INI behind a junction below the game root was rewritten");
+        Check(File.ReadAllBytes(Path.Combine(elsewhere, "OptiScaler.ini")).SequenceEqual(changed), "Below-root junction refusal changed the target");
+        Check(Link(Path.Combine(backupRoot, "linked-backups"), backup), "Below-backup-root junction fixture unavailable");
+        Reject(() => IniSettings.SaveAtomic(linkedGame, linkedIni, changed, ownership, backupRoot, Path.Combine(backupRoot, "linked-backups")), "Junction below the backup root accepted");
+        Check(File.ReadAllBytes(linkedIni).SequenceEqual(changed), "Below-backup-root junction refusal changed the target");
     }
     bool invalid = false;
     try { new IniSettings(new byte[] { 0xff, 0xfd }); } catch (DecoderFallbackException) { invalid = true; }
     Check(invalid, "Invalid encoding was silently rewritten");
 }
-finally { Directory.Delete(root, true); }
-Console.WriteLine($"Bridge checks passed: {assertions} assertions covering lossless INI editing, encoding, ambiguity, stale writes, atomic replacement and backups.");
+finally
+{
+    // Remove links first so cleanup never descends into a link target.
+    for (int i = links.Count - 1; i >= 0; i--) if (Directory.Exists(links[i])) Directory.Delete(links[i]);
+    Directory.Delete(root, true);
+}
+Console.WriteLine($"Bridge checks passed: {assertions} assertions covering lossless INI editing, encoding, ambiguity, stale writes, atomic replacement, backups and the linked-path policy.");

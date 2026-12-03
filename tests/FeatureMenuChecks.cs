@@ -11,7 +11,8 @@ void Reset()
     GUI.Labels.Clear(); GUI.LabelPositions.Clear(); GUI.SawDisabledFsr4 = false;
     Plugin.QualityMode.Value = 2; Plugin.Preset.Value = 12; Plugin.Enabled.Value = true;
     FeatureSettings.Frame = new(); BridgeSettings.PendingBackend = -1;
-    GUI.ScrollDepth = 0; AdvancedGraphics.GuideOpened = false; ToolGuide.Reset();
+    GUI.ScrollDepth = 0; GUI.Arrows = 0; AdvancedGraphics.GuideOpened = false; ToolGuide.Reset();
+    Plugin.Bumps = Plugin.Retries = Plugin.Enables = 0;
     BridgeSettings.RecognizedState = BridgeSettings.NvidiaState = BridgeSettings.XessPresent = true;
     BridgeSettings.Backend = 0;
     BridgeSettings.Fsr4Reason = "FSR 4 is unavailable on NVIDIA GPUs.";
@@ -54,6 +55,18 @@ try
         Check(GUI.Labels.Contains(UpscalingPresentation.BackendHelp(backend)), "Selected provider has no own explanation");
         Check(!GUI.Labels.Contains(BridgeSettings.UnavailableReason(2)), "Unrelated XeSS warning appears for another provider");
     }
+    // Setting changes only discard history; only Retry upscaler and turning the upscaler on may retry.
+    void DrawUpscaling() => UpscalingMenu.Draw(0, 0, new GUIStyle(), new GUIStyle(), new GUIStyle());
+    Reset(); DrawUpscaling();
+    Check(Plugin.Bumps == 0 && Plugin.Retries == 0 && Plugin.Enables == 0, "Idle upscaling draw reset history or retried");
+    Reset(); GUI.Hit = "preset-left"; DrawUpscaling();
+    Check(Plugin.QualityMode.Value != 2 && Plugin.Bumps == 1 && Plugin.Retries == 0, "Quality change retried the upscaler or kept stale history");
+    Reset(); GUI.Hit = "model-left"; DrawUpscaling();
+    Check(Plugin.Preset.Value != 12 && Plugin.Bumps == 1 && Plugin.Retries == 0, "Model preset change retried the upscaler or kept stale history");
+    Reset(); GUI.Hit = "toggle"; DrawUpscaling();
+    Check(!Plugin.Enabled.Value && Plugin.Enables == 1 && Plugin.Retries == 0 && Plugin.Bumps == 0, "Enable toggle bypassed the re-enable path");
+    Reset(); GUI.Hit = "Retry upscaler"; DrawUpscaling();
+    Check(Plugin.Retries == 1 && Plugin.Bumps == 0 && Plugin.Enabled.Value, "Retry upscaler did not request a retry");
     Reset(); GUI.Hit = "FSR 3.1";
     UpscalingMenu.Draw(0, 0, new GUIStyle(), new GUIStyle(), new GUIStyle());
     Check(BridgeSettings.NextLaunchBackend == 1 && BridgeSettings.RunningBackend == 0, "Provider request changed running state");
@@ -113,10 +126,11 @@ try
         for (int index = 0; index < 3; index++)
             Check(GUI.Labels.Exists(text => text.Contains(FeatureOptions.ProviderHelp(index))), "Frame-generation provider explanation missing");
         Check(GUI.Labels.Contains("Neural Rendering · AI lighting") && GUI.Labels.Contains("DLAA / Native AA"), "Other tool explanations missing");
-        Check(BridgeSettings.NextLaunchBackend == renderer && Plugin.QualityMode.Value == 2 && FeatureSettings.Calls == 0 && GUI.ScrollDepth == 0 && GUI.enabled,
+        Check(BridgeSettings.NextLaunchBackend == renderer && Plugin.QualityMode.Value == 2 && FeatureSettings.Calls == 0 && GUI.ScrollDepth == 0 && GUI.enabled &&
+            Plugin.Bumps == 0 && Plugin.Retries == 0,
             "Learning about unavailable tools changed settings or leaked GUI state");
     }
-    Console.WriteLine("Feature menu checks passed: edit recovery, 3 selected/queued upscalers, 6 quality modes, 7 DLSS presets, 3 FG providers, 3 NR styles, 4 NR presets and unavailable-tool guide states.");
+    Console.WriteLine("Feature menu checks passed: edit recovery, history-only setting changes versus explicit retry, 3 selected/queued upscalers, 6 quality modes, 7 DLSS presets, 3 FG providers, 3 NR styles, 4 NR presets and unavailable-tool guide states.");
     return 0;
 }
 catch (Exception error) { Console.Error.WriteLine("FAIL " + error.Message); return 1; }
@@ -192,8 +206,10 @@ namespace BigWalkDLSS
         internal static readonly TestSetting<bool> Enabled = new(true);
         internal static readonly TestSetting<int> QualityMode = new(2), Preset = new(12);
         internal static readonly TestSetting<float> RenderScale = new(.666667f);
-        internal static void ResetHistory() => throw new Exception("Unexpected history reset");
-        internal static void RetryUpscaler() => throw new Exception("Unexpected upscaler retry");
+        internal static int Bumps, Retries, Enables;
+        internal static void BumpHistory() => Bumps++;
+        internal static void RetryUpscaler() => Retries++;
+        internal static void SetEnabled(bool value) { Enabled.Value = value; Enables++; }
     }
     internal static class MenuTheme { internal static Color Highlight => new(0, 0, 0, 1); }
     internal static class AdvancedGraphics
@@ -224,7 +240,7 @@ namespace UnityEngine
         internal static readonly List<string> Labels = new();
         internal static readonly List<(float Y, string Text)> LabelPositions = new();
         internal static bool SawDisabledFsr4;
-        internal static int ScrollDepth;
+        internal static int ScrollDepth, Arrows;
         internal static Vector2 BeginScrollView(Rect viewport, Vector2 scroll, Rect content) { ScrollDepth++; return scroll; }
         internal static void EndScrollView() { ScrollDepth--; }
         internal static void DrawTexture(Rect rectangle, Texture2D texture) { }
@@ -237,7 +253,7 @@ namespace UnityEngine
             if (FailedSaveSeen) DrawnAfterFailure = true;
             if (text == "FSR 4" && !enabled) SawDisabledFsr4 = true;
             bool hit = Hit == text || (Hit == "plus" && text == "+") ||
-                (Hit == "preset-left" && text == "‹");
+                (Hit == "preset-left" && text == "‹") || (Hit == "model-left" && text == "‹" && ++Arrows == 2);
             if (hit) Hit = "";
             return enabled && hit;
         }

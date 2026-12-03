@@ -155,10 +155,16 @@ internal sealed class IniSettings
 
     internal static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
-    internal static void RejectReparsePath(string path)
+    // Rejects links only in the components below root, matching Setup's Resolve-BbwPath. Folders
+    // above it (a Steam library behind a junction) are the user's choice and are not written to.
+    internal static void RejectReparsePath(string root, string path)
     {
+        string top = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         string? current = Path.GetFullPath(path);
-        while (!string.IsNullOrEmpty(current))
+        if (!string.Equals(current, top, StringComparison.OrdinalIgnoreCase) &&
+            !current.StartsWith(Path.EndsInDirectorySeparator(top) ? top : top + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Configuration path escapes its directory.");
+        while (current != null && current.Length > top.Length)
         {
             try
             {
@@ -171,15 +177,16 @@ internal sealed class IniSettings
         }
     }
 
-    internal static void SaveAtomic(string path, byte[] expected, byte[] replacement, string backupDirectory)
+    // root bounds the INI's link check (the game root); backupRoot bounds the backups' (BepInEx/BigWalkDLSS).
+    internal static void SaveAtomic(string root, string path, byte[] expected, byte[] replacement, string backupRoot, string backupDirectory)
     {
-        RejectReparsePath(path);
-        RejectReparsePath(backupDirectory);
+        RejectReparsePath(root, path);
+        RejectReparsePath(backupRoot, backupDirectory);
         if (!File.Exists(path) || Hash(File.ReadAllBytes(path)) != Hash(expected))
             throw new IOException("The INI changed outside Home. Reload its settings before trying again.");
         Directory.CreateDirectory(backupDirectory);
         string backup = Path.Combine(backupDirectory, "OptiScaler-" + Hash(expected) + ".ini");
-        RejectReparsePath(backup);
+        RejectReparsePath(backupRoot, backup);
         if (File.Exists(backup))
         {
             if (Hash(File.ReadAllBytes(backup)) != Hash(expected)) throw new IOException("Configuration backup does not match.");
@@ -195,7 +202,7 @@ internal sealed class IniSettings
         {
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             { output.Write(replacement, 0, replacement.Length); output.Flush(true); }
-            RejectReparsePath(path);
+            RejectReparsePath(root, path);
             if (Hash(File.ReadAllBytes(path)) != Hash(expected)) throw new IOException("The INI changed outside Home. Reload its settings before trying again.");
             File.Replace(temporary, path, null);
         }

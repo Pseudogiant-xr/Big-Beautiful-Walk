@@ -37,13 +37,18 @@ namespace backend {
 const char* Name();
 // Called from BW_Initialize; returns false when the backend cannot run in this process.
 bool Attach(const std::wstring& runtimeDirectory);
-// One-time runtime initialisation on the render thread. Retries must not re-run completed steps.
+// Runtime initialisation for one device, on the render thread. Retries must not re-run completed
+// steps; only Shutdown returns the backend to its uninitialised state.
 bool Initialize(ID3D11Device* device, const std::wstring& dataDirectory, const std::wstring& runtimeDirectory);
 bool HasFeature();
 bool Create(ID3D11DeviceContext* context, const CreateInputs& inputs);
 bool Evaluate(ID3D11DeviceContext* context, const EvaluateInputs& inputs, unsigned& result);
 // Caller guarantees the GPU is idle.
 void Release();
+// Best-effort teardown of the feature, parameters and SDK instance created for `device`, so that a
+// later Initialize can bind another device. The device may already be removed; the caller keeps it
+// alive for the duration of the call and guarantees the GPU is idle or lost.
+void Shutdown(ID3D11Device* device);
 void ReportFrameGeneration(unsigned long long evaluations);
 }
 }

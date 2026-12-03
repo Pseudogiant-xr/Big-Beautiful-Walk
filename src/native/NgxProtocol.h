@@ -52,4 +52,6 @@ using CreateFeatureFunction = Result(__cdecl*)(ID3D11DeviceContext* context, int
 using EvaluateFeatureFunction = Result(__cdecl*)(ID3D11DeviceContext* context, const Handle* handle,
     const Parameter* parameters, void* progressCallback);
 using ReleaseFeatureFunction = Result(__cdecl*)(Handle* handle);
+using DestroyParametersFunction = Result(__cdecl*)(Parameter* parameters);
+using ShutdownFunction = Result(__cdecl*)(ID3D11Device* device);
 }
