@@ -3,7 +3,7 @@
 ## What you need
 
 - Windows x64.
-- The .NET SDK.
+- The .NET 10 SDK (the plugin targets .NET 6 for BepInEx; the CPU checks target .NET 10).
 - Visual Studio C++ build tools and CMake.
 - Your own Big Walk installation.
 - BepInEx build 755.
@@ -23,7 +23,7 @@ The project finds loader references in `BepInEx/core` and game interop reference
 
 ## Native bridge
 
-Get the NVIDIA DLSS/NGX SDK and the Streamline headers under their upstream terms. You need Windows x64 and the Visual Studio 2022 C++ build tools.
+Get the NVIDIA DLSS/NGX SDK and the Streamline headers under their upstream terms. You need Windows x64 and the Visual Studio C++ build tools (2022 or 2026). `Build.ps1` lets CMake choose the newest installed Visual Studio; pass `-Generator 'Visual Studio 17 2022'` to pick one.
 
 - `NGX_ROOT` takes either the SDK repository layout (`include` and `lib/Windows_x86_64/x64`) or a flat `include` / `lib` layout.
 - `STREAMLINE_ROOT` takes either the SDK root that contains `include/sl_dlss_g.h`, or the include folder itself.
@@ -32,8 +32,11 @@ Get the NVIDIA DLSS/NGX SDK and the Streamline headers under their upstream term
 
 ```powershell
 .\scripts\Build.ps1 -GameDir 'E:\SteamLibrary\steamapps\common\Big Walk' -NgxRoot 'E:\SDKs\DLSS' -StreamlineRoot 'E:\SDKs\Streamline'
-.\scripts\Package.ps1 -Destination '.\dist\Big-Beautiful-Walk-0.8.5'
+.\scripts\Package.ps1 -Destination '.\dist\Big-Beautiful-Walk-0.8.7'
 ```
+
+`Package.ps1` takes the native DLLs from `build
+ative\Release` by default. If you built into another folder, pass `-NativeDll` and `-BridgeDll` with their paths. DLLs built with a newer Visual Studio need an up-to-date Visual C++ runtime on the player's PC.
 
 The managed/native packet ABI is 120 bytes, version 3. Always ship both DLLs from the same build. Release builds leave out debug-path records.
 
@@ -43,7 +46,7 @@ The bridge loads the runtime DLL from the game folder. Building the bridge does 
 
 All checks run on the CPU. Hosted CI (`.github/workflows/checks.yml`) runs every one of them on each push and pull request. It does not test game rendering.
 
-- .NET 8 projects, run with `dotnet run --project <project> -c Release`: `tests/GraphicsChecks.csproj`, `tests/VegetationRestoreChecks.csproj`, `tests/VegetationInteropChecks.csproj`, `tests/BridgeChecks.csproj`, `tests/FeatureChecks.csproj` and `tests/FeatureMenuChecks.csproj`.
+- .NET 10 projects, run with `dotnet run --project <project> -c Release`: `tests/GraphicsChecks.csproj`, `tests/VegetationRestoreChecks.csproj`, `tests/VegetationInteropChecks.csproj`, `tests/BridgeChecks.csproj`, `tests/FeatureChecks.csproj` and `tests/FeatureMenuChecks.csproj`.
 - `tests/Invoke-BridgeRefreshChecks.ps1` and `tests/Launcher.Tests.ps1`, on PowerShell 7.
 - `tests/Setup.Tests.ps1` (installer recovery) and `tests/SetupSelection.Tests.ps1` (optional-feature selection), on both Windows PowerShell 5.1 and PowerShell 7.
 

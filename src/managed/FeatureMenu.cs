@@ -101,7 +101,7 @@ internal static class FeatureMenu
             GUI.Label(new Rect(x + 25, y + 562, 900, 36), unavailable.Length > 0 ? unavailable :
                 "The required files are present. Check F10 to confirm AI rendering is running, then compare the picture; saved settings alone do not prove it.", small);
             GUI.Label(new Rect(x + 25, y + 600, 900, 23),
-                "Need the model? Extract the optional NR pack from the release page and select its DLL in Setup.", small);
+                "Need the model? Close Big Walk, run Setup and tick the AI lighting model download.", small);
             DrawSaveNote(x, y, small);
         }
         finally { GUI.enabled = enabled; }

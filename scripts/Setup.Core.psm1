@@ -371,7 +371,7 @@ function Invoke-BbwDownloadRequest([uri]$Uri, [string]$Destination, [int]$Timeou
     $request.PreAuthenticate=$false
     $request.Timeout=$TimeoutMilliseconds
     $request.ReadWriteTimeout=$TimeoutMilliseconds
-    $request.UserAgent='BigBeautifulWalk-Setup/0.8.5'
+    $request.UserAgent='BigBeautifulWalk-Setup/0.8.7'
     $response=$null
     $elapsed=[Diagnostics.Stopwatch]::StartNew()
     try {
@@ -715,18 +715,16 @@ function Invoke-BbwSetup {
             }
             # An NR model owned from an earlier NVIDIA install stays owned but is not repaired here.
             if ($gpu -eq 'bridge') { $Features = @($Features | Where-Object { $_ -ne 'nr' }) }
-            # Keep an owned imported model on repair instead of downgrading to the old download.
-            # The ownership checks above reject edited files before any bytes are staged.
+            # Keep an owned imported model on repair instead of downloading it again. A missing
+            # one is repaired from the pinned download. The ownership checks above reject
+            # edited files before any bytes are staged.
             if (-not $NeuralModelPath -and $gpu -eq 'nvidia' -and $owned.ContainsKey('OptiScaler/nvngx_dlssnr.dll')) {
                 $nrDependency = @($dependencyLock.Dependencies | Where-Object { $_.Id -eq 'nvidia_nr' })
                 $installedModel = Resolve-BbwPath $GamePath 'OptiScaler/nvngx_dlssnr.dll'
                 if ($nrDependency.Count -eq 1 -and $nrDependency[0].PSObject.Properties['LocalModelSHA256'] -and
                     $owned['OptiScaler/nvngx_dlssnr.dll'].InstalledHash -eq $nrDependency[0].LocalModelSHA256 -and
+                    (Test-Path -LiteralPath $installedModel -PathType Leaf) -and
                     (Get-BbwHash $installedModel) -eq $nrDependency[0].LocalModelSHA256) { $NeuralModelPath = $installedModel }
-                elseif ($nrDependency.Count -eq 1 -and $nrDependency[0].PSObject.Properties['LocalModelSHA256'] -and
-                    $owned['OptiScaler/nvngx_dlssnr.dll'].InstalledHash -eq $nrDependency[0].LocalModelSHA256) {
-                    throw 'The imported NR 310.9.16 model is missing. Select its DLL again with -NeuralModelPath to repair it; no game files were changed.'
-                }
             }
             $items = @(Get-BbwStage $PackagePath $stage $DependencyDirectory $Features $gpu $NeuralModelPath)
             $targets = @{}
@@ -824,7 +822,7 @@ function Invoke-BbwSetup {
             $applied++
             if ($FaultAfter -gt 0 -and $applied -eq $FaultAfter) { throw 'Injected transaction failure.' }
         }
-        if ($Mode -eq 'Install' -or $entries.Count -gt 0) { Write-BbwJson $manifestPath ([pscustomobject]@{ SchemaVersion=1; Version='0.8.5'; Entries=@($entries.ToArray()) }) }
+        if ($Mode -eq 'Install' -or $entries.Count -gt 0) { Write-BbwJson $manifestPath ([pscustomobject]@{ SchemaVersion=1; Version='0.8.7'; Entries=@($entries.ToArray()) }) }
         elseif ([IO.File]::Exists($manifestPath)) { [IO.File]::Delete($manifestPath) }
         # Deleting the journal commits the operation; only then are its backups disposable.
         [IO.File]::Delete($journalPath)
@@ -843,7 +841,7 @@ function Invoke-BbwSetup {
             elseif ($Features -contains 'fg') { $message+=' The optional upscaler and Frame Generation bridge was installed or repaired. Fresh defaults leave Frame Generation off; Neural Rendering also starts off. Open Home, then Frame Gen or Neural; see docs/FRAME-GENERATION.md for restart and comparison steps.' }
             if ($Features -contains 'nr') {
                 if ($NeuralModelPath) { $message+=' The local NR 310.9.16 compatibility model was installed or repaired; this does not enable Neural Rendering.' }
-                else { $message+=' The community RHI SF-v2 Neural Rendering model was installed or repaired; this does not enable Neural Rendering.' }
+                else { $message+=' The community RHI NR 310.9.16 model (RTX 20 to 50 series build) was installed or repaired; this does not enable Neural Rendering.' }
             }
             $message+=$settingsNote
             if ($gpu -eq 'nvidia' -and $GpuPath -eq 'Auto' -and $Features -notcontains 'fg' -and (Test-BbwHybridGpu)) { $message+=' This PC also has an AMD or Intel GPU. If Windows runs Big Walk on it, the mod needs the bridge: run Setup again and tick it, or set Windows to use the NVIDIA GPU for Big Walk.' }

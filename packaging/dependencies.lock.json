@@ -963,8 +963,8 @@
       "Vendor": "nvidia",
       "LocalModelSHA256": "CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED",
       "LocalModelSourceUrl": "https://github.com/clshortfuse/openNR",
-      "Url": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.8.SF-v2/nvngx_dlssnr_310.8.SF-v2.zip",
-      "SHA256": "1DA35941894994EB087E017577829E492454E9BAE3A6A9397027069CEB74955C",
+      "Url": "https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.9.16/nvngx_dlssnr_310.9.16.zip",
+      "SHA256": "DBEB1F2790B5C621887DB99B1A56AC8BD5CB35207E8C074CBB806710F7460CAB",
       "Archive": "zip",
       "Files": [
         {
@@ -974,8 +974,8 @@
       ],
       "Required": false,
       "Feature": "nr",
-      "SourceUrl": "https://github.com/RankFTW/rhi-repo/releases/tag/dlssnr-310.8.SF-v2",
-      "LicenseUrl": "https://github.com/Pseudogiant-xr/Big-Beautiful-Walk/blob/v0.7.0-alpha/docs/licenses/RHI-Neural-Rendering-NOTICE.md"
+      "SourceUrl": "https://github.com/RankFTW/rhi-repo/releases/tag/dlssnr-310.9.16",
+      "LicenseUrl": "https://github.com/Pseudogiant-xr/Big-Beautiful-Walk/blob/v0.8.7-alpha/docs/licenses/RHI-Neural-Rendering-NOTICE.md"
     },
     {
       "Id": "streamline_fg",

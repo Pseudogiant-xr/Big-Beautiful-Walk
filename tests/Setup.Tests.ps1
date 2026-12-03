@@ -518,7 +518,7 @@ try {
         Assert ([IO.File]::ReadAllText($model) -eq 'community-model-fixture') 'NR model installed'
         Assert ([IO.File]::ReadAllText($bridge) -eq 'experimental-fg-bridge') 'NR includes bridge on fresh install'
         Assert (@([regex]::Matches([IO.File]::ReadAllText($config),'(?m)^Enabled=false\r?$')).Count -eq 2) 'fresh FG and NR remain disabled'
-        Assert ($message -match 'community RHI SF-v2' -and $message -match 'does not enable Neural Rendering') 'completion identifies optional model without claiming enabled NR'
+        Assert ($message -match 'community RHI NR 310.9.16' -and $message -match 'does not enable Neural Rendering') 'completion identifies optional model without claiming enabled NR'
         $manifest=Get-Content (Join-Path $f.GamePath '.big-beautiful-walk/manifest.json') -Raw | ConvertFrom-Json
         Assert (@($manifest.Entries | Where-Object { $_.Role -eq 'nvidia_nr' }).Count -eq 1) 'NR ownership recorded'
         Put $config 'existing-NR-options'
@@ -556,7 +556,9 @@ try {
         Assert ([IO.File]::ReadAllText($model) -eq 'local-3109-model-fixture') 'repair retains local model without old archive'
         Assert ([IO.File]::ReadAllText($config) -eq 'user-NR-settings') 'upgrade and repair preserve settings'
         Remove-Item -LiteralPath $model
-        Expect-Failure { Install $f } 'imported NR 310.9.16 model is missing'
+        Put (Join-Path $f.DependencyDirectory 'nvidia_nr.file') 'community-model-fixture'
+        Install $f | Out-Null
+        Assert ([IO.File]::ReadAllText($model) -eq 'community-model-fixture') 'missing imported model repaired from the pinned download'
         Invoke-BbwSetup @f -Mode Install -NeuralModelPath $local | Out-Null
         Uninstall $f | Out-Null
         Assert (-not (Test-Path $model)) 'local model remains owned for uninstall'

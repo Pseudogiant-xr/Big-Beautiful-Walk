@@ -20,7 +20,7 @@ $optionalHeight=0
 if ($hasFg) { $optionalHeight=72 }
 if ($hasNr) { $optionalHeight+=104 }
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Big Beautiful Walk - Setup 0.8.5'
+$form.Text = 'Big Beautiful Walk - Setup 0.8.7'
 $form.ClientSize = New-Object Drawing.Size(690,(470+$optionalHeight))
 $form.StartPosition = 'CenterScreen'
 $form.MinimumSize = $form.Size
@@ -67,7 +67,7 @@ if ($hasFg) {
     $status.Text='Ready. The optional bridge adds NVIDIA, AMD and Intel Frame Generation runtimes and Home controls; fresh defaults leave FG and NR off. Neural Rendering needs a separately obtained model. Install/Repair also repairs previously installed optional components when this box is off. Diagnose only reads files. Read the guides and licences before installing.'
 }
 $nrCheck=New-Object Windows.Forms.CheckBox
-$nrCheck.Text='Download AI lighting model (community RHI SF-v2; ~111 MiB; includes bridge)'
+$nrCheck.Text='Download AI lighting model (community RHI NR 310.9.16, RTX 20-50; ~184 MiB; includes bridge)'
 $nrCheck.SetBounds(20,(122+$(if ($hasFg) {72} else {0})),650,28)
 $nrCheck.Checked=$false
 $nrCheck.TabIndex=3
@@ -77,7 +77,7 @@ if ($hasNr) {
 }
 $script:neuralModelSelection=$NeuralModelPath
 $modelBrowse=New-Object Windows.Forms.Button
-$modelBrowse.Text='Use my NR 310.9.16 compatibility DLL...'
+$modelBrowse.Text='Offline: use my NR 310.9.16 compatibility DLL...'
 $modelBrowse.SetBounds(20,(190+$(if ($hasFg) {72} else {0})),650,28)
 $modelBrowse.TabIndex=4
 $modelBrowse.Add_Click({
@@ -228,7 +228,7 @@ $status.Height=220
 $hint.Font=New-Object Drawing.Font('Segoe UI',9)
 $hint.ForeColor=$muted
 foreach ($spec in @(@($hasFg,$fgCheck,'Adds in-between frames for smoother motion, plus other upscaling options. Install the files here; turn features on in Home after restarting.'),
-                     @($hasNr,$nrCheck,'AI changes scene lighting and surfaces, with a possible frame-rate cost. For the new model, use the optional NR pack and choose its DLL below.'))) {
+                     @($hasNr,$nrCheck,'AI changes scene lighting and surfaces, with a possible frame-rate cost. Needs an RTX GPU. Without internet, choose an already downloaded DLL below.'))) {
     if (-not $spec[0]) { continue }
     $help=New-Object Windows.Forms.Label
     $help.Text=[string]$spec[2]
@@ -283,7 +283,7 @@ $tooltips.AutoPopDelay=12000
 $tooltips.SetToolTip($buttons[0],'Installs or repairs the mod, checks downloaded files, and keeps your saved settings.')
 $tooltips.SetToolTip($buttons[1],'Removes files installed by this mod and restores its original backups. Your saves and settings are kept.')
 $tooltips.SetToolTip($buttons[2],'Checks the installed files and reports missing or changed files. Nothing is changed.')
-$tooltips.SetToolTip($modelBrowse,'Select nvngx_dlssnr.dll from the extracted optional NR 310.9.16 pack. Setup checks that it is the supported file.')
+$tooltips.SetToolTip($modelBrowse,'Optional, for offline installs: select the same NR 310.9.16 nvngx_dlssnr.dll you already downloaded. Setup checks that it is the supported file.')
 $tooltips.SetToolTip($pathBox,'Choose the Steam folder containing Big Walk.exe. Browse if it is not listed.')
 $workingHeight=[Windows.Forms.Screen]::FromControl($form).WorkingArea.Height
 $workingWidth=[Windows.Forms.Screen]::FromControl($form).WorkingArea.Width

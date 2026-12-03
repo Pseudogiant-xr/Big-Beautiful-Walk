@@ -13,7 +13,7 @@ Work through this list before publishing a build. A tick means the named work is
 - [x] Ship OptiScaler as an unchanged upstream download with its GPL text, source directions, credits and replacement rights. Document that the core is independent, and document the limits of source correspondence. Do not relicense GPL material or claim that downloading alone settles the combined-work boundary.
 - [x] Keep Intel and AMD binary terms. Document the actual Intel export-detour limitation separately from ordinary API and loading behaviour. No SDK exception or custom fork is claimed.
 - [ ] Verify NVIDIA Reflex integration and UI: Reflex must enable successfully and run markers and sleep with FG. A DLL, a credit or a saved request is not enough.
-- [x] Keep NR binaries out of the repository and ZIP. Offer the RHI community model as a separate download, unchecked by default and pinned to the previously tested bytes. Keep its [source, signature and licence limits](licenses/RHI-Neural-Rendering-NOTICE.md). Bridge-only install or repair must not opt into it.
+- [x] Keep NR binaries out of the repository and ZIP. Offer the RHI community model as a separate download, unchecked by default and hash-pinned. The current NR 310.9.16 pin is not the previously tested SF-v2 model, and has not yet been tested in game. Keep its [source, signature and licence limits](licenses/RHI-Neural-Rendering-NOTICE.md). Bridge-only install or repair must not opt into it.
 
 ## Private 0.7 validation
 

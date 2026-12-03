@@ -4,7 +4,7 @@ Big Beautiful Walk uses mixed licence terms. Independently authored project mate
 
 This assessment separates three things: what the licence texts say, how this project reads them, and permissions that are not verified. It reflects the position on 2026-10-16. It is not blanket legal clearance.
 
-NR 310.9.16 can also be imported from a user-supplied, hash-verified compatibility DLL. This runtime is not bundled or downloaded automatically; its Big Walk rendering is unverified. See [provenance](licenses/RHI-Neural-Rendering-NOTICE.md#nr-310916-local-import).
+Setup's optional Neural Rendering (NR) download is now RHI's community NR 310.9.16 build for RTX 20 to 50 series GPUs. It is not bundled in the release ZIP, and its Big Walk rendering is unverified. Offline installs can import the same hash-verified DLL instead. See [provenance](licenses/RHI-Neural-Rendering-NOTICE.md).
 
 ## Apache-2.0 scope and history
 
@@ -98,7 +98,7 @@ The pinned [NVIDIA FG provider](https://github.com/Skynizz/optiscaler-dlss5/blob
 
 ## Neural Rendering model
 
-The optional OptiScaler fork does not include `nvngx_dlssnr.dll`. Setup's separate NR option downloads the pinned SF-v2 model from RankFTW/RHI's community mirror. Its bytes match the model previously tested in Big Walk. The model is not in this project's repository or ZIP, is unsigned, and has no licence file in its archive.
+The optional OptiScaler fork does not include `nvngx_dlssnr.dll`. Setup's separate NR option downloads the pinned NR 310.9.16 build from RankFTW/RHI's community mirror. It is a community-modified build with GPU code for RTX 20 to 50 series GPUs, not NVIDIA's original signed DLL, which only covers RTX 50 series GPUs. Its rendering in Big Walk is not yet verified. The model is not in this project's repository or ZIP, is unsigned, and has no licence file in its archive; the RHI runtime repository declares no licence either. Offline installs can import a user-supplied copy of the same hash-verified DLL. Setup 0.7.0 to 0.8.5 downloaded the earlier SF-v2 310.8 model instead.
 
 [The provenance notice](licenses/RHI-Neural-Rendering-NOTICE.md) records the exact source and hashes, and that no NVIDIA distribution grant is established. Community availability and RHI's GPL source licence do not relicense vendor or model assets. The project does not claim vendor approval, or compatibility with an announced newer model.
 
