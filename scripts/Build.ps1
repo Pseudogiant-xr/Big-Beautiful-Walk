@@ -12,7 +12,11 @@ $root = Split-Path $PSScriptRoot -Parent
 if ($LASTEXITCODE -ne 0) { throw 'Managed build failed.' }
 $native = Join-Path $root 'build/native'
 $generatorArgs = if ($Generator) { @('-G', $Generator) } else { @() }
-cmake -S (Join-Path $root 'src/native') -B $native @generatorArgs -A x64 "-DNGX_ROOT=$NgxRoot" "-DSTREAMLINE_ROOT=$StreamlineRoot"
+# An inherited non-Visual Studio CMAKE_GENERATOR (for example Ninja) rejects -A x64.
+$inheritedGenerator = $env:CMAKE_GENERATOR
+if (-not $Generator -and $inheritedGenerator -and $inheritedGenerator -notlike 'Visual Studio*') { $env:CMAKE_GENERATOR = $null }
+try { cmake -S (Join-Path $root 'src/native') -B $native @generatorArgs -A x64 "-DNGX_ROOT=$NgxRoot" "-DSTREAMLINE_ROOT=$StreamlineRoot" }
+finally { $env:CMAKE_GENERATOR = $inheritedGenerator }
 if ($LASTEXITCODE -ne 0) { throw 'Native CMake configuration failed.' }
 cmake --build $native --config Release --parallel 2
 if ($LASTEXITCODE -ne 0) { throw 'Native build failed.' }

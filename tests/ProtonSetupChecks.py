@@ -239,6 +239,17 @@ class ProtonSetupChecks(unittest.TestCase):
         self.assertFalse((self.game / "BepInEx/core/core.dll").exists())
         self.assertEqual(self.kept(), {})
 
+    def test_malformed_kept_record_stops_setup_cleanly(self):
+        self.run_setup()
+        self.run_setup("uninstall")
+        record = self.game / setup.STATE / setup.KEPT
+        for text in ("[]", '"files"', "{", '{"schema": 1, "files": [1]}', '{"schema": 1, "files": [{"target": 3}]}'):
+            with self.subTest(text=text):
+                record.write_text(text, encoding="utf-8")
+                with self.assertRaises(setup.SetupError):
+                    self.run_setup()
+                self.assertFalse((self.game / "winhttp.dll").exists())
+
     def test_replaced_kept_loader_is_not_adopted(self):
         self.run_setup()
         put(self.game, "BepInEx/plugins/AnotherMod.dll", b"other plugin")

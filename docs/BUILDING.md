@@ -35,8 +35,7 @@ Get the NVIDIA DLSS/NGX SDK and the Streamline headers under their upstream term
 .\scripts\Package.ps1 -Destination '.\dist\Big-Beautiful-Walk-0.8.7'
 ```
 
-`Package.ps1` takes the native DLLs from `build
-ative\Release` by default. If you built into another folder, pass `-NativeDll` and `-BridgeDll` with their paths. DLLs built with a newer Visual Studio need an up-to-date Visual C++ runtime on the player's PC.
+`Package.ps1` takes the native DLLs from `build\native\Release` by default. If you built into another folder, pass `-NativeDll` and `-BridgeDll` with their paths. DLLs built with a newer Visual Studio need an up-to-date Visual C++ runtime on the player's PC.
 
 The managed/native packet ABI is 120 bytes, version 3. Always ship both DLLs from the same build. Release builds leave out debug-path records.
 

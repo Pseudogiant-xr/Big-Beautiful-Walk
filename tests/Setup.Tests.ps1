@@ -833,6 +833,8 @@ try {
         $f=New-Fixture 'transaction-journal-gate'; $state=Join-Path $f.GamePath '.big-beautiful-walk'
         $backup=Join-Path $state 'transactions/pending/0.bin'; Put $backup 'needed-for-rollback'
         $journal=Join-Path $state 'journal.json'; Put $journal ''
+        Expect-Failure { Install $f } 'recovery journal'
+        Assert ([IO.File]::ReadAllText($journal) -eq '') 'empty journal is not replaced by a new install'
         $module=Get-Module Setup.Core
         & $module { param($Path) Clear-BbwTransactions $Path } $f.GamePath
         Assert ([IO.File]::ReadAllText($backup) -eq 'needed-for-rollback') 'transaction backup kept while a journal exists'

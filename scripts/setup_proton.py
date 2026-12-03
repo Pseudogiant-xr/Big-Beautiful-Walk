@@ -195,11 +195,16 @@ def read_kept(state):
     path = safe_path(state, KEPT)
     if not path.exists():
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != 1 or not isinstance(data.get("files"), list):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise SetupError("Unreadable record of kept files: " + str(path)) from error
+    if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("files"), list):
         raise SetupError("Unsupported record of kept files: " + str(path))
     kept = {}
     for entry in data["files"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("target"), str) or not isinstance(entry.get("sha256"), str):
+            raise SetupError("Invalid record of kept files: " + str(path))
         target = installation_target(entry["target"])
         check_hash(entry["sha256"])
         reason = entry.get("reason")

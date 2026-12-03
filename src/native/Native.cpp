@@ -33,6 +33,8 @@ static_assert(sizeof(Frame) == 120, "Frame ABI must match managed Pack=8");
 namespace {
 std::atomic<int> status{0};
 std::atomic<bool> retryRequested{false};
+// Set while the colour texture's device is removed; cleared by the next successful evaluation.
+std::atomic<bool> waitingForDevice{false};
 std::mutex logMutex;
 FILE* logFile = nullptr; // Guarded by logMutex; open from BW_Initialize for the process lifetime.
 std::wstring dataDirectory, runtimeDirectory;
@@ -198,7 +200,8 @@ bool BindDevice(State& state, ID3D11Resource* color) {
     }
     const HRESULT reason = device->GetDeviceRemovedReason();
     if (FAILED(reason)) {
-        Log("D3D11 device binding refused: GetDeviceRemovedReason=0x%08x (%s).", unsigned(reason), RemovedReasonName(reason));
+        if (!waitingForDevice)
+            Log("D3D11 device binding refused: GetDeviceRemovedReason=0x%08x (%s).", unsigned(reason), RemovedReasonName(reason));
         return false;
     }
     // Commit nothing until every interface and the saved context state exist, so a retry
@@ -308,6 +311,21 @@ void Verify(State& state, ID3D11Texture2D* before, ID3D11Texture2D* after) {
     state.verified = true;
 }
 
+// A failure caused by a removed device is not latched: status returns to 0 (bilinear fallback,
+// "waiting") and later frames rebind as soon as Unity supplies a live device. Any other failure
+// latches status -1 until the player retries.
+void Fail(ID3D11Resource* color, const char* message) {
+    ComPtr<ID3D11Device> device;
+    color->GetDevice(&device);
+    if (device && FAILED(device->GetDeviceRemovedReason())) {
+        if (!waitingForDevice.exchange(true)) Log("D3D11 device lost; upscaling resumes when Unity supplies a live device.");
+        status = 0;
+        return;
+    }
+    if (message) Log("%s", message);
+    status = -1;
+}
+
 void Evaluate(Frame& frame) {
     auto& state = Engine();
     D3D11_TEXTURE2D_DESC color{}, depth{}, motion{}, output{};
@@ -335,9 +353,9 @@ void Evaluate(Frame& frame) {
             unsigned(output.Format), output.ArraySize, output.SampleDesc.Count, frame.outputWidth, frame.outputHeight);
         status = -1; return;
     }
-    if (!BindDevice(state, frame.color)) { Log("D3D11 device/context binding failed."); status = -1; return; }
+    if (!BindDevice(state, frame.color)) { Fail(frame.color, "D3D11 device/context binding failed."); return; }
     RestoreContext restore(state);
-    if (!InitializeBackend(state) || !EnsureFeature(state, frame, color, motion)) { status = -1; return; }
+    if (!InitializeBackend(state) || !EnsureFeature(state, frame, color, motion)) { Fail(frame.color, nullptr); return; }
     if (frame.mode == 2) { state.lastFrame = -1; return; }
     const bool verify = frame.verify && !state.verified && state.evaluations >= 30;
     auto before = verify ? Capture(state, frame.output) : ComPtr<ID3D11Texture2D>{};
@@ -356,7 +374,7 @@ void Evaluate(Frame& frame) {
     if (!backend::Evaluate(state.context.Get(), evaluate, result)) {
         Log("%s EvaluateFeature failed result=0x%08x", backend::Name(), result);
         LogRemovedReason(state.device.Get(), "Feature evaluation");
-        status = -1; return;
+        Fail(frame.color, nullptr); return;
     }
     ++state.evaluations;
     state.lastFrame = frame.frameIndex; state.cameraId = frame.cameraId; state.epoch = frame.historyEpoch;
@@ -367,6 +385,7 @@ void Evaluate(Frame& frame) {
         backend::ReportFrameGeneration(state.evaluations);
     }
     if (before) { auto after = Capture(state, frame.output); if (after) Verify(state, before.Get(), after.Get()); }
+    if (waitingForDevice.exchange(false)) Log("Upscaling resumed on a live D3D11 device.");
     status = 2;
 }
 

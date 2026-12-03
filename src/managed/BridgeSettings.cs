@@ -30,8 +30,13 @@ internal static class BridgeSettings
         _gameRoot = Paths.GameRootPath;
         _iniPath = Path.Combine(_gameRoot, "OptiScaler.ini");
         // Links are rejected below these roots only; a library behind a junction is supported.
-        _backupRoot = Path.Combine(Paths.BepInExRootPath, "BigWalkDLSS");
-        _backupDirectory = Path.Combine(_backupRoot, "config-backups");
+        // In the standard layout BepInEx is inside the game folder, so backups are checked from the
+        // game root down, as Setup does. A loader a mod manager placed elsewhere is checked below
+        // its own BigWalkDLSS folder.
+        string bepInEx = Path.GetFullPath(Paths.BepInExRootPath);
+        _backupDirectory = Path.Combine(bepInEx, "BigWalkDLSS", "config-backups");
+        _backupRoot = bepInEx.StartsWith(Path.GetFullPath(_gameRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? _gameRoot : Path.Combine(bepInEx, "BigWalkDLSS");
         Reload();
         RunningBackend = NextLaunchBackend;
         RunningBackendValue = NextLaunchBackendValue;

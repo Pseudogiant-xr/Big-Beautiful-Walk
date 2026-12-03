@@ -14,7 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Proton installer recovery and GPU selection (no game launch)
-        run: python3 tests/ProtonSetupChecks.py
+        # Containers run as root, where Setup.sh refuses to install. Run as an ordinary user so
+        # the real command-line install path is exercised.
+        run: |
+          useradd --create-home tester
+          chown -R tester "$GITHUB_WORKSPACE"
+          runuser -u tester -- env HOME=/home/tester python3 tests/ProtonSetupChecks.py
   checks:
     runs-on: windows-latest
     steps:
