@@ -538,9 +538,9 @@ function Get-BbwStage([string]$PackagePath, [string]$Stage, [string]$DependencyD
 function Restore-BbwTransaction([string]$GamePath) {
     $state = Resolve-BbwPath $GamePath '.big-beautiful-walk'
     $journalPath = Resolve-BbwPath $state 'journal.json'
-    if (-not [IO.File]::Exists($journalPath)) { return }
-    $journal = Read-BbwJson $journalPath
-    # An empty or shapeless journal cannot say what to roll back, so nothing may replace it.
+    if (-not (Test-Path -LiteralPath $journalPath)) { return }
+    # An empty, shapeless or non-file journal cannot say what to roll back, so nothing may replace it.
+    $journal = if ([IO.File]::Exists($journalPath)) { Read-BbwJson $journalPath } else { $null }
     if (-not $journal -or -not $journal.PSObject.Properties['Actions']) { throw 'Interrupted setup needs manual attention: the recovery journal .big-beautiful-walk/journal.json is empty or unreadable. Preserve .big-beautiful-walk; see Diagnose.' }
     # Refuse all recovery if even one file changed outside this transaction.
     foreach ($action in @($journal.Actions)) {
@@ -602,7 +602,7 @@ function Clear-BbwTransactions([string]$GamePath) {
     try {
         $state=Resolve-BbwPath $GamePath '.big-beautiful-walk'
         if (-not [IO.Directory]::Exists($state)) { return }
-        if ([IO.File]::Exists((Resolve-BbwPath $state 'journal.json'))) { return }
+        if (Test-Path -LiteralPath (Resolve-BbwPath $state 'journal.json')) { return }
         $transactions=Resolve-BbwPath $state 'transactions'
         if ([IO.Directory]::Exists($transactions)) {
             # Original-file backups live in backups/, but never delete a folder a manifest names.

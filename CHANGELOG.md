@@ -15,7 +15,7 @@
 - The plugin accepts a Steam library behind a junction or mounted folder, as Setup already did. On AMD/Intel it no longer calls a correct OptiScaler `version.dll` unrecognised there.
 - A failing menu, profile save, performance capture or plant-shadow update no longer stops upscaling. Each part logs its own error and is switched off for the session only if it keeps failing. A read-only profile shows a notice; changes still apply for the session.
 - Changing the far clip no longer silently restarts a stopped upscaler.
-- The native plugin recovers by itself after the graphics device is lost or replaced, for example after a driver reset, once Unity provides a working device. It logs the reason the device was lost.
+- The native plugin recovers by itself after the graphics device is lost or replaced, for example after a driver reset, once Unity provides a working device, up to three times per session. It logs the reason the device was lost.
 - `native.log` is kept from one launch to the next as `native.log.old`, starts with a session header, and no longer gains a line every frame while F9 bypasses reconstruction.
 - Proton: uninstalling and then installing again works after the game has been played. Kept settings and the shared loader are recorded and reused.
 

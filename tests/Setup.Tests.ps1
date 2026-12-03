@@ -840,6 +840,11 @@ try {
         Assert ([IO.File]::ReadAllText($backup) -eq 'needed-for-rollback') 'transaction backup kept while a journal exists'
         Assert (Test-Path -LiteralPath $journal) 'journal untouched'
         [IO.File]::Delete($journal)
+        [void][IO.Directory]::CreateDirectory($journal)
+        Expect-Failure { Install $f } 'recovery journal'
+        & $module { param($Path) Clear-BbwTransactions $Path } $f.GamePath
+        Assert ([IO.File]::ReadAllText($backup) -eq 'needed-for-rollback') 'transaction backup kept while a directory occupies the journal path'
+        [IO.Directory]::Delete($journal)
         & $module { param($Path) Clear-BbwTransactions $Path } $f.GamePath
         Assert (-not (Test-Path -LiteralPath $state)) 'without a journal or manifest the backups and empty state folder are removed'
     }

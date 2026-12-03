@@ -33,8 +33,12 @@ static_assert(sizeof(Frame) == 120, "Frame ABI must match managed Pack=8");
 namespace {
 std::atomic<int> status{0};
 std::atomic<bool> retryRequested{false};
-// Set while the colour texture's device is removed; cleared by the next successful evaluation.
+// Render thread only. Set while the colour texture's device is removed; cleared once a live
+// device is bound. Losses are counted so that an upscaler that itself hangs the GPU is latched
+// off instead of being rebound after every device reset.
 std::atomic<bool> waitingForDevice{false};
+int deviceLosses = 0;
+constexpr int MaxDeviceRecoveries = 3;
 std::mutex logMutex;
 FILE* logFile = nullptr; // Guarded by logMutex; open from BW_Initialize for the process lifetime.
 std::wstring dataDirectory, runtimeDirectory;
@@ -318,8 +322,16 @@ void Fail(ID3D11Resource* color, const char* message) {
     ComPtr<ID3D11Device> device;
     color->GetDevice(&device);
     if (device && FAILED(device->GetDeviceRemovedReason())) {
-        if (!waitingForDevice.exchange(true)) Log("D3D11 device lost; upscaling resumes when Unity supplies a live device.");
-        status = 0;
+        if (waitingForDevice) { status = 0; return; }
+        if (++deviceLosses <= MaxDeviceRecoveries) {
+            waitingForDevice = true;
+            Log("D3D11 device lost (%d of %d recoveries this session); upscaling resumes when Unity supplies a live device.",
+                deviceLosses, MaxDeviceRecoveries);
+            status = 0;
+            return;
+        }
+        Log("D3D11 device lost again after %d recoveries this session; upscaling stays stopped until Retry.", MaxDeviceRecoveries);
+        status = -1;
         return;
     }
     if (message) Log("%s", message);
@@ -354,6 +366,7 @@ void Evaluate(Frame& frame) {
         status = -1; return;
     }
     if (!BindDevice(state, frame.color)) { Fail(frame.color, "D3D11 device/context binding failed."); return; }
+    if (waitingForDevice.exchange(false)) Log("Live D3D11 device bound; upscaling resumes.");
     RestoreContext restore(state);
     if (!InitializeBackend(state) || !EnsureFeature(state, frame, color, motion)) { Fail(frame.color, nullptr); return; }
     if (frame.mode == 2) { state.lastFrame = -1; return; }
@@ -385,7 +398,6 @@ void Evaluate(Frame& frame) {
         backend::ReportFrameGeneration(state.evaluations);
     }
     if (before) { auto after = Capture(state, frame.output); if (after) Verify(state, before.Get(), after.Get()); }
-    if (waitingForDevice.exchange(false)) Log("Upscaling resumed on a live D3D11 device.");
     status = 2;
 }
 
