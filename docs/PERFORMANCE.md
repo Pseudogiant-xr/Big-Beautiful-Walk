@@ -25,6 +25,8 @@ A game-update rate is not the same as a frame-generation overlay FPS. CPU frame 
 
 The main-light Off/On comparison was temporary diagnosis, not a proposed quality reduction. This update does not lower Extreme’s resolution, shadow distance, cascade splits or object detail. A quality-preserving optimisation needs measurements before it can be claimed.
 
+0.8.8 adds two measured changes for this slowdown: smaller near-cascade tiles and lamp shadows that follow the time of day. In a forest view at a 5° sun on Extreme with a 16384 atlas (one PC), frame time fell from 42.2 ms to 17–19 ms with both, 21.9 ms with near tiles alone and 38.9 ms with the lamp range alone. Shadow distance and cascade splits are unchanged. See [Shadows and vegetation](GRAPHICS.md#shadows-and-vegetation).
+
 ## Grass and shrub shadows
 
 The inspected game assets include ShadowCaster passes in both `Flora/TerrainGrass` and the game’s House Standard Lit vegetation shader. Several grass/bush/fern mesh renderers explicitly have casting Off; extending the global shadow distance does not enable these casters.

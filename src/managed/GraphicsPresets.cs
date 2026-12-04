@@ -20,6 +20,9 @@ internal static class GraphicsPresets
             ["Shadows.Split4_2"] = 100 / distance,
             ["Shadows.Split4_3"] = third / distance,
             ["Shadows.MainResolution"] = atlas,
+            // Caps: only a 16384 atlas has tiles above 4096, so smaller presets keep their layout.
+            ["Shadows.NearTiles"] = 4096,
+            ["Shadows.LampTimeOfDay"] = 1,
             ["Vegetation.ShadowDistance"] = distance,
             ["Vegetation.FadeWidth"] = name == "Balanced" ? 30 : 50
         };

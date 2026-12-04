@@ -4,6 +4,7 @@
     <Compile Include="GraphicsChecks.cs" />
     <Compile Include="../src/managed/GraphicsLimits.cs" />
     <Compile Include="../src/managed/GraphicsPresets.cs" />
+    <Compile Include="../src/managed/ShadowBudget.cs" />
     <Compile Include="../src/managed/Compatibility.cs" />
     <Compile Include="../src/managed/UpscalingOptions.cs" />
     <Compile Include="../src/managed/UpscalingPresentation.cs" />
