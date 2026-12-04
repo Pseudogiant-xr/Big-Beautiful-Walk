@@ -137,12 +137,14 @@ foreach (int tile in new[] { 2048, 4096 })
         float shift = ShadowBudget.TexelSnap(exact, stockTile, tile);
         double onGrid = (exact + shift) / texel;
         Check(Math.Abs(onGrid - Math.Round(onGrid)) < 1e-3, "Re-snapped origin is off the tile's texel grid");
-        Check(Math.Abs(shift) < texel + 1e-6, "Re-snap moved a full texel or more");
+        Check(Math.Abs(shift) <= texel / 2 + 1e-6, "Re-snap moved more than half a texel");
         foreach (float noisy in new[] { MathF.BitDecrement(exact), MathF.BitIncrement(exact), exact + stockTexel * 1e-3f, exact - stockTexel * 1e-3f })
             Check(Math.Abs(noisy + ShadowBudget.TexelSnap(noisy, stockTile, tile) - (exact + shift)) < 1e-6, "Float noise changed the chosen texel");
     }
 }
 Check(Math.Abs(ShadowBudget.TexelSnap(5 * (2f / 4096), 8192, 4096)) < 1e-7, "On-grid origin moved");
+Check(Math.Abs(ShadowBudget.TexelSnap(.3f, 4096, 8192) - ((float)Math.Round(.3 * 4096) / 4096 - .3f)) < 1e-6, "Larger-than-stock tile must use plain rounding");
+
 Check(ShadowBudget.TexelSnap(float.NaN, 8192, 4096) == 0 && ShadowBudget.TexelSnap(.3f, 8192, 0) == 0, "Invalid re-snap input changed the projection");
 Check(ShadowBudget.NearCap(0) == 8192 && ShadowBudget.NearCap(1) == 4096 && ShadowBudget.NearCap(2) == 2048, "Near-tile readout caps wrong");
 Console.WriteLine("Graphics checks passed: compatibility gates, preset coverage/hardware fallback, captured restoration, 20000 cascade cases, near-tile layouts, texel re-snap, lamp range, fade and ramp.");

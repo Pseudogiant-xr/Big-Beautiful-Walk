@@ -206,7 +206,10 @@ internal static class AdvancedGraphics
             }
             foreach (var setting in Settings)
             {
-                if (!setting.Available || setting.Owner == Owner.Terrain || setting.Owner == Owner.Vegetation || setting.Owner == Owner.Module) continue;
+                // Module settings are read by their own features. An override that is on holds a chosen value,
+                // so re-ticking it later must keep that value rather than copy the live one.
+                if (setting.Owner == Owner.Module) { if (setting.Override.Value) setting.EverApplied = true; continue; }
+                if (!setting.Available || setting.Owner == Owner.Terrain || setting.Owner == Owner.Vegetation) continue;
                 if (setting.Owner == Owner.Camera && _camera == null) continue;
                 if (!setting.Override.Value || !(setting.Applicable?.Invoke() ?? true)) { setting.Restore(); continue; }
                 try
@@ -769,8 +772,8 @@ internal static class AdvancedGraphics
         bool custom = GUI.Toggle(new Rect(2, y + 5, 23, 25), setting.Override.Value, "");
         if (custom != setting.Override.Value)
         {
-            // Vegetation settings and module switches keep their chosen value. A module number starts from its
-            // live value the first time it is ticked in a session, then keeps whatever the player sets.
+            // Vegetation settings and module switches keep their chosen value. A module number that has never
+            // held a value starts from its live value, then keeps whatever the player sets.
             bool moduleSwitch = setting.Owner == Owner.Module && setting.Kind != Kind.Number;
             if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation && !moduleSwitch)
             {

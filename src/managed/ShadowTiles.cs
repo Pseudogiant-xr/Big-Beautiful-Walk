@@ -58,7 +58,6 @@ internal static class ShadowTiles
                 Plugin.Instance.Log.LogInfo($"Near shadow tiles: option={ShadowBudget.NearTileNames[option]} (applied={_applied}, skipped={_skipped} under the previous option).");
                 _applied = _skipped = 0;
             }
-            LiveCap = 8192;
             if (__instance.m_CreateEmptyShadowmap) return;
             int count = __instance.m_ShadowCasterCascadesCount;
             var slices = __instance.m_CascadeSlices;
@@ -78,7 +77,7 @@ internal static class ShadowTiles
                 _planOk = ShadowBudget.PlanTiles(option, count, stock, width, height, out _planSize, out _planX, out _planY);
                 if (_planOk) Plugin.Instance.Log.LogInfo($"Near shadow tiles: atlas {width}x{height}, stock tile {stock} -> {string.Join("/", _planSize)}.");
             }
-            if (!_planOk) return;
+            if (!_planOk) { LiveCap = 8192; return; }
             var size = _planSize; var newX = _planX; var newY = _planY;
             // Build every slice before writing any, so a failure cannot leave overlapping tiles.
             for (int i = 0; i < count; i++)
@@ -102,6 +101,7 @@ internal static class ShadowTiles
                     float originX = projection.m00 * view.m03 + projection.m01 * view.m13 + projection.m02 * view.m23 + projection.m03 * view.m33;
                     float originY = projection.m10 * view.m03 + projection.m11 * view.m13 + projection.m12 * view.m23 + projection.m13 * view.m33;
                     float dx = ShadowBudget.TexelSnap(originX, slice.resolution, size[i]), dy = ShadowBudget.TexelSnap(originY, slice.resolution, size[i]);
+                    if (Plugin.Diagnostics.Value) SamplePhase(originX, originY, slice.resolution);
                     projection.m03 += dx; projection.m13 += dy;
                     slice.projectionMatrix = projection;
                     t.m03 += .5f * dx * size[i] / width; t.m13 += .5f * dy * size[i] / height;
@@ -120,6 +120,21 @@ internal static class ShadowTiles
             Plugin.Instance.Log.LogWarning($"Near shadow tiles failed ({_failures}): {error.GetType().Name}: {error.Message}" +
                 (_disabled ? " Disabled until restart; sun shadows use the stock layout." : ""));
         }
+    }
+
+    // Diagnostic: how far the engine's cascade origins sit from the stock texel grid. The re-snap assumes
+    // they sit on it; a large phase would mean the engine snaps differently.
+    private static double _phaseMax;
+    private static long _phaseSamples;
+    private static void SamplePhase(float originX, float originY, int stock)
+    {
+        foreach (float origin in new[] { originX, originY })
+        {
+            double texels = origin * (stock / 2.0);
+            _phaseMax = Math.Max(_phaseMax, Math.Abs(texels - Math.Round(texels)));
+        }
+        if (++_phaseSamples % 5000 != 0) return;
+        Plugin.Instance.Log.LogInfo($"Near shadow tiles: largest distance of {_phaseSamples} cascade origins from the stock texel grid = {_phaseMax:0.####} texel.");
     }
 
     internal static void Shutdown()

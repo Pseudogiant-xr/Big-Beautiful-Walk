@@ -69,9 +69,9 @@ internal static class ShadowBudget
     // Stable-fit snapping keeps the world origin on a texel boundary of the shadow tile, so static shadow
     // edges do not crawl as the camera moves. The engine snaps to the stock tile; a smaller tile needs the
     // coarser grid. Returns the clip-space shift that puts this origin coordinate on the grid of a tile
-    // of the given size (one texel is 2 / size in clip space). The origin is first recovered on the stock
-    // grid and then moved down to the coarser grid, so rounding noise in the matrices can never pick a
-    // different coarse texel from one frame to the next. The shift is under one coarse texel.
+    // of the given size (one texel is 2 / size in clip space). The origin is first recovered as a whole
+    // stock-grid index and only then rounded to the coarser grid, so rounding noise in the matrices cannot
+    // pick a different coarse texel from one frame to the next. The shift is about half a coarse texel at most.
     internal static float TexelSnap(float originClip, int stockSize, int size)
     {
         if (!float.IsFinite(originClip) || size <= 0 || stockSize <= 0) return 0;
@@ -82,7 +82,7 @@ internal static class ShadowBudget
         }
         int ratio = stockSize / size;
         double stock = Math.Round(originClip * (stockSize / 2.0));
-        double coarse = Math.Floor(stock / ratio);
+        double coarse = Math.Round(stock / ratio, MidpointRounding.ToEven);
         return (float)(coarse * (2.0 / size) - originClip);
     }
 
