@@ -58,7 +58,9 @@ internal static class ShadowTiles
                 Plugin.Instance.Log.LogInfo($"Near shadow tiles: option={ShadowBudget.NearTileNames[option]} (applied={_applied}, skipped={_skipped} under the previous option).");
                 _applied = _skipped = 0;
             }
+            // An empty pass (another camera, or no shadows) leaves the readout alone; a real pass starts from stock.
             if (__instance.m_CreateEmptyShadowmap) return;
+            LiveCap = 8192;
             int count = __instance.m_ShadowCasterCascadesCount;
             var slices = __instance.m_CascadeSlices;
             if (slices == null || count < 2 || count > 4 || count > slices.Length) return;
@@ -77,7 +79,7 @@ internal static class ShadowTiles
                 _planOk = ShadowBudget.PlanTiles(option, count, stock, width, height, out _planSize, out _planX, out _planY);
                 if (_planOk) Plugin.Instance.Log.LogInfo($"Near shadow tiles: atlas {width}x{height}, stock tile {stock} -> {string.Join("/", _planSize)}.");
             }
-            if (!_planOk) { LiveCap = 8192; return; }
+            if (!_planOk) return;
             var size = _planSize; var newX = _planX; var newY = _planY;
             // Build every slice before writing any, so a failure cannot leave overlapping tiles.
             for (int i = 0; i < count; i++)
@@ -128,11 +130,9 @@ internal static class ShadowTiles
     private static long _phaseSamples;
     private static void SamplePhase(float originX, float originY, int stock)
     {
-        foreach (float origin in new[] { originX, originY })
-        {
-            double texels = origin * (stock / 2.0);
-            _phaseMax = Math.Max(_phaseMax, Math.Abs(texels - Math.Round(texels)));
-        }
+        if (!float.IsFinite(originX) || !float.IsFinite(originY)) return;
+        double x = originX * (stock / 2.0), y = originY * (stock / 2.0);
+        _phaseMax = Math.Max(_phaseMax, Math.Max(Math.Abs(x - Math.Round(x)), Math.Abs(y - Math.Round(y))));
         if (++_phaseSamples % 5000 != 0) return;
         Plugin.Instance.Log.LogInfo($"Near shadow tiles: largest distance of {_phaseSamples} cascade origins from the stock texel grid = {_phaseMax:0.####} texel.");
     }

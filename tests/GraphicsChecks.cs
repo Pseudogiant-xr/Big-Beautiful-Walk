@@ -123,7 +123,7 @@ while (factor < 1 && frames < 10000) { float next = ShadowBudget.Step(factor, 1,
 Check(factor == 1 && frames >= 89 && frames <= 91, "Ramp duration wrong");
 Check(ShadowBudget.Step(.5f, 0, 10, 1.5f) == 0 && ShadowBudget.Step(.5f, .5f, 1, 1.5f) == .5f, "Ramp overshoot or drift");
 // Texel re-snapping for smaller tiles: starts from an origin the engine put on the stock grid (plus float
-// noise), lands on the smaller tile's grid, moves under one coarse texel, and never depends on the noise.
+// noise), lands on the smaller tile's grid, moves at most half a coarse texel, and never depends on the noise.
 var snapRandom = new Random(88);
 foreach (int stockTile in new[] { 4096, 8192 })
 foreach (int tile in new[] { 2048, 4096 })

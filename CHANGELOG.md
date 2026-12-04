@@ -5,7 +5,7 @@
 ### Added
 
 - **Shadows → Near shadow tiles** draws the two nearest sun-shadow cascades on smaller tiles inside the same atlas: 8K / 8K / 8K / 8K (the previous layout), 4K / 4K / 8K / 8K (the new default) or 2K / 4K / 8K / 8K. Shadow distance, cascade splits, atlas size and culling are unchanged; each smaller tile is snapped to its own texel grid, as the engine does for the stock tile. Each size is a cap, so atlases below 16384 only shrink tiles that exceed it. The default is provisional until near-shadow sharpness has been judged by eye.
-- **Shadows → Lamp shadows follow time of day** (on by default). URP uses one shadow distance for the sun and every lamp, so at Extreme every lamp within 2 km drew its own shadow maps, vegetation included, even in daylight. Lamps now cast shadows within the game's own highest-preset range (100 m, read from the game's quality assets) while the sun is up. After sunset the range grows smoothly to **Night lamp-shadow range** (default: the main shadow distance), reached at **Night range sun angle** (default −4°). Lamps beyond the range fade out over a band and turn on and off gradually, nearest first. Switching the option off restores the previous behaviour, and the lamps' own values are put back when the feature stops.
+- **Shadows → Lamp shadows follow time of day** (on by default). URP uses one shadow distance for the sun and every lamp, so at Extreme every lamp within 2 km drew its own shadow maps, vegetation included, even in daylight. Lamps now cast shadows within the game's own highest-preset range (100 m, read from the game's quality assets) while the sun is up. After sunset the range grows smoothly to **Night lamp-shadow range** (default: the main shadow distance), reached at **Night range sun angle** (default −4°). Lamps beyond the range fade out over a band, and lit lamps regain their shadows gradually, nearest first. Switching the option off restores the previous behaviour, and the lamps' own values are put back when the feature stops.
 
 ### Verified in game (one PC, Extreme, 16384 atlas)
 
@@ -13,11 +13,12 @@
 - Lamps inside 100 m keep their own shadow type and strength by day. Lamps beyond the range are off. Approaching a lamp cluster restores its shadows. At night every lit lamp within 2 km casts its shadow; most of the 576 tracked lamps are switched off by the game at any time (30–50 were lit in the tested area).
 - The game's light-quality changes did not rewrite lamp shadow values. Turning the option off restored every lamp.
 - At night Enviro's moon uses the same directional light as the sun. Turning main-light shadows off at night made no measurable difference in the tested view (8.09 ms against 8.24 ms).
+- The engine places each cascade's origin on the stock tile's texel grid (within 0.03 texel over 10,000 samples), which the smaller tiles' re-snapping relies on.
 - The lamp search and sweep are spread across frames: about 0.6 ms in the largest frame for the search (every 30 s) and up to about 1.5 ms per frame for the sweep.
 
 ### Not verified
 
-- Whether the softer near shadows are acceptable. Screenshots at 8K, 4K and 2K place shadows identically, and dappled leaf shadows a few metres away are visibly softer at 4K and 2K. Whether edges crawl while walking has not been judged.
+- Whether the softer near shadows are acceptable. Screenshots at 8K, 4K and 2K show shadows in the same places (differences within the repeat noise of moving foliage), and dappled leaf shadows a few metres away are visibly softer at 4K and 2K. Whether edges crawl while walking has not been judged.
 - How the lamp fade looks up close and at 2 km. The fade was checked from logged values only.
 - Other GPUs, atlas sizes, graphics presets, moon phases, weather and multiplayer sessions with other players.
 
