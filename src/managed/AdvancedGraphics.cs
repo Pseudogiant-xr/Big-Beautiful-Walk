@@ -769,8 +769,14 @@ internal static class AdvancedGraphics
         bool custom = GUI.Toggle(new Rect(2, y + 5, 23, 25), setting.Override.Value, "");
         if (custom != setting.Override.Value)
         {
-            // Vegetation and module settings keep their chosen value; the apply loop never marks them applied.
-            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation && setting.Owner != Owner.Module) setting.Value.Value = setting.Current;
+            // Vegetation settings and module switches keep their chosen value. A module number starts from its
+            // live value the first time it is ticked in a session, then keeps whatever the player sets.
+            bool moduleSwitch = setting.Owner == Owner.Module && setting.Kind != Kind.Number;
+            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation && !moduleSwitch)
+            {
+                setting.Value.Value = setting.Current;
+                if (setting.Owner == Owner.Module) setting.EverApplied = true;
+            }
             setting.Override.Value = custom; MarkDirty();
         }
         GUI.Label(new Rect(30, y + 1, 258, 27), setting.Label, _label);

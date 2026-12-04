@@ -69,12 +69,21 @@ internal static class ShadowBudget
     // Stable-fit snapping keeps the world origin on a texel boundary of the shadow tile, so static shadow
     // edges do not crawl as the camera moves. The engine snaps to the stock tile; a smaller tile needs the
     // coarser grid. Returns the clip-space shift that puts this origin coordinate on the grid of a tile
-    // of the given size (one texel is 2 / size in clip space); it is at most half a texel.
-    internal static float TexelSnap(float originClip, int size)
+    // of the given size (one texel is 2 / size in clip space). The origin is first recovered on the stock
+    // grid and then moved down to the coarser grid, so rounding noise in the matrices can never pick a
+    // different coarse texel from one frame to the next. The shift is under one coarse texel.
+    internal static float TexelSnap(float originClip, int stockSize, int size)
     {
-        if (!float.IsFinite(originClip) || size <= 0) return 0;
-        double texels = originClip * (size / 2.0);
-        return (float)((Math.Round(texels) - texels) * (2.0 / size));
+        if (!float.IsFinite(originClip) || size <= 0 || stockSize <= 0) return 0;
+        if (stockSize < size || stockSize % size != 0)
+        {
+            double texels = originClip * (size / 2.0);
+            return (float)((Math.Round(texels) - texels) * (2.0 / size));
+        }
+        int ratio = stockSize / size;
+        double stock = Math.Round(originClip * (stockSize / 2.0));
+        double coarse = Math.Floor(stock / ratio);
+        return (float)(coarse * (2.0 / size) - originClip);
     }
 
     // Lamp-shadow range at a given sun altitude. Daylight and an unknown altitude hold the floor; the

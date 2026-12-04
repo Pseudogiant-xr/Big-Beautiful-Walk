@@ -9,7 +9,8 @@ namespace BigWalkDLSS;
 // Smaller tiles for the near sun-shadow cascades inside the unchanged atlas. URP gives every cascade
 // the same tile, so at a 16384 atlas the first 25 m and the next 75 m are drawn at 8192 pixels; at low
 // sun those two tiles carry most of the shadow-drawing cost. Culling is untouched: only each slice's
-// viewport and world-to-atlas transform change, after Setup and before URP reads them to render.
+// viewport, world-to-atlas transform and (for a smaller tile) a sub-texel projection shift change,
+// after Setup and before URP reads them to render.
 internal static class ShadowTiles
 {
     private const int FailureLimit = 5;
@@ -57,6 +58,7 @@ internal static class ShadowTiles
                 Plugin.Instance.Log.LogInfo($"Near shadow tiles: option={ShadowBudget.NearTileNames[option]} (applied={_applied}, skipped={_skipped} under the previous option).");
                 _applied = _skipped = 0;
             }
+            LiveCap = 8192;
             if (__instance.m_CreateEmptyShadowmap) return;
             int count = __instance.m_ShadowCasterCascadesCount;
             var slices = __instance.m_CascadeSlices;
@@ -68,7 +70,6 @@ internal static class ShadowTiles
                 OldX[i] = slice.offsetX; OldY[i] = slice.offsetY; OldSize[i] = slice.resolution;
             }
             int stock = OldSize[0];
-            LiveCap = 8192;
             // Only rewrite a freshly extracted stock layout, so the change can never compound.
             if (!ShadowBudget.IsStockLayout(count, stock, OldX, OldY, OldSize)) { _skipped++; return; }
             if (option != _planOption || count != _planCount || stock != _planStock || width != _planW || height != _planH)
@@ -100,7 +101,7 @@ internal static class ShadowTiles
                     // Clip-space position of the world origin: rows 0 and 1 of projection * view, column 3.
                     float originX = projection.m00 * view.m03 + projection.m01 * view.m13 + projection.m02 * view.m23 + projection.m03 * view.m33;
                     float originY = projection.m10 * view.m03 + projection.m11 * view.m13 + projection.m12 * view.m23 + projection.m13 * view.m33;
-                    float dx = ShadowBudget.TexelSnap(originX, size[i]), dy = ShadowBudget.TexelSnap(originY, size[i]);
+                    float dx = ShadowBudget.TexelSnap(originX, slice.resolution, size[i]), dy = ShadowBudget.TexelSnap(originY, slice.resolution, size[i]);
                     projection.m03 += dx; projection.m13 += dy;
                     slice.projectionMatrix = projection;
                     t.m03 += .5f * dx * size[i] / width; t.m13 += .5f * dy * size[i] / height;

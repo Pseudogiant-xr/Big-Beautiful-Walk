@@ -257,8 +257,10 @@ internal static class LampShadows
             if (lamp.Factor <= 0 && lamp.Target > 0 && lit) { lamp.Allowed = false; Waking.Add(lamp); }
             else lamp.Allowed = true;
             Queue(lamp, shadows, strength);
+            // Lamps whose own shadow is off are the game's choice and are counted in neither group.
             if (!lit) _passUnlit++;
-            else if (lamp.Target > 0 && lamp.Original != LightShadows.None) _passLitCasting++;
+            else if (lamp.Original == LightShadows.None) { }
+            else if (lamp.Target > 0) _passLitCasting++;
             else _passLitHeld++;
         }
         if (_passIndex < Pass.Count) return;
@@ -302,7 +304,10 @@ internal static class LampShadows
         if (now - lamp.AdoptedSince > 60) { lamp.AdoptedSince = now; lamp.Adopted = 0; }
         if (++lamp.Adopted >= ContestedLimit)
         {
-            // The game's own values were just adopted, so the light already holds them: leave it alone from now on.
+            // Put back whichever value the game did not just rewrite, then leave the lamp alone from now on.
+            var light = lamp.Light;
+            if (currentShadows != lamp.Original) light.shadows = lamp.Original;
+            if (Mathf.Abs(currentStrength - lamp.OriginalStrength) > 1e-4f) light.shadowStrength = lamp.OriginalStrength;
             lamp.Released = true;
             Contested.Add(lamp.Id);
             Log($"released lamp {lamp.Light.name}: the game rewrote its shadow settings {lamp.Adopted} times in a minute");

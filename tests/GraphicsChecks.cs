@@ -122,23 +122,27 @@ int frames = 0;
 while (factor < 1 && frames < 10000) { float next = ShadowBudget.Step(factor, 1, 1 / 60f, 1.5f); Check(next - factor <= 1 / 90f + 1e-6f, "Ramp step too large"); factor = next; frames++; }
 Check(factor == 1 && frames >= 89 && frames <= 91, "Ramp duration wrong");
 Check(ShadowBudget.Step(.5f, 0, 10, 1.5f) == 0 && ShadowBudget.Step(.5f, .5f, 1, 1.5f) == .5f, "Ramp overshoot or drift");
-// Texel re-snapping for smaller tiles: lands on the new grid, moves at most half a texel, keeps on-grid origins.
+// Texel re-snapping for smaller tiles: starts from an origin the engine put on the stock grid (plus float
+// noise), lands on the smaller tile's grid, moves under one coarse texel, and never depends on the noise.
 var snapRandom = new Random(88);
-foreach (int tile in new[] { 2048, 4096, 8192 })
+foreach (int stockTile in new[] { 4096, 8192 })
+foreach (int tile in new[] { 2048, 4096 })
 {
-    float texel = 2f / tile;
+    if (tile > stockTile) continue;
+    float texel = 2f / tile, stockTexel = 2f / stockTile;
     for (int i = 0; i < 2000; i++)
     {
-        float origin = (float)(snapRandom.NextDouble() * 2 - 1);
-        float shift = ShadowBudget.TexelSnap(origin, tile);
-        double onGrid = (origin + shift) / texel;
-        Check(Math.Abs(onGrid - Math.Round(onGrid)) < 1e-2, "Re-snapped origin is off the tile's texel grid");
-        Check(Math.Abs(shift) <= texel / 2 + 1e-6, "Re-snap moved more than half a texel");
+        int k = snapRandom.Next(-stockTile / 2, stockTile / 2);
+        float exact = k * stockTexel;
+        float shift = ShadowBudget.TexelSnap(exact, stockTile, tile);
+        double onGrid = (exact + shift) / texel;
+        Check(Math.Abs(onGrid - Math.Round(onGrid)) < 1e-3, "Re-snapped origin is off the tile's texel grid");
+        Check(Math.Abs(shift) < texel + 1e-6, "Re-snap moved a full texel or more");
+        foreach (float noisy in new[] { MathF.BitDecrement(exact), MathF.BitIncrement(exact), exact + stockTexel * 1e-3f, exact - stockTexel * 1e-3f })
+            Check(Math.Abs(noisy + ShadowBudget.TexelSnap(noisy, stockTile, tile) - (exact + shift)) < 1e-6, "Float noise changed the chosen texel");
     }
-    Check(ShadowBudget.TexelSnap(5 * texel, tile) == 0 || Math.Abs(ShadowBudget.TexelSnap(5 * texel, tile)) < 1e-7, "On-grid origin moved");
 }
-// The engine's own snap at 8192 lies on a finer grid; re-snapping to 4096 must still be stable frame to frame.
-Check(Math.Abs(ShadowBudget.TexelSnap(3 * (2f / 8192), 4096)) <= (2f / 4096) / 2 + 1e-7, "Half-grid origin re-snap out of range");
-Check(ShadowBudget.TexelSnap(float.NaN, 4096) == 0 && ShadowBudget.TexelSnap(.3f, 0) == 0, "Invalid re-snap input changed the projection");
+Check(Math.Abs(ShadowBudget.TexelSnap(5 * (2f / 4096), 8192, 4096)) < 1e-7, "On-grid origin moved");
+Check(ShadowBudget.TexelSnap(float.NaN, 8192, 4096) == 0 && ShadowBudget.TexelSnap(.3f, 8192, 0) == 0, "Invalid re-snap input changed the projection");
 Check(ShadowBudget.NearCap(0) == 8192 && ShadowBudget.NearCap(1) == 4096 && ShadowBudget.NearCap(2) == 2048, "Near-tile readout caps wrong");
 Console.WriteLine("Graphics checks passed: compatibility gates, preset coverage/hardware fallback, captured restoration, 20000 cascade cases, near-tile layouts, texel re-snap, lamp range, fade and ramp.");
