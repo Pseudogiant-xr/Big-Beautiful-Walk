@@ -17,10 +17,16 @@ internal static class ShadowTiles
     internal static Func<int> Option = () => 0;
     private static int _failures, _lastOption = -1;
     private static bool _disabled;
-    private static string _lastLayout = "";
+
     private static long _applied, _skipped;
-    // Nearest cascade's tile in the most recent layout, for the Home panel's live readout.
-    internal static int LiveNearTile { get; private set; }
+    // Nearest cascade's cap in the layout last drawn (8192 for the engine's own), for the panel's readout.
+    internal static int LiveCap { get; private set; } = 8192;
+    // The last plan, reused while the option, cascade count, stock tile and atlas stay the same.
+    private static int _planOption = -1, _planCount, _planStock, _planW, _planH;
+    private static bool _planOk;
+    private static int[] _planSize = Array.Empty<int>(), _planX = Array.Empty<int>(), _planY = Array.Empty<int>();
+    private static readonly int[] OldX = new int[4], OldY = new int[4], OldSize = new int[4];
+    private static readonly ShadowSliceData[] Updated = new ShadowSliceData[4];
 
     internal static void Initialize()
     {
@@ -47,7 +53,7 @@ internal static class ShadowTiles
             int option = ShadowBudget.ClampNearTiles(Option());
             if (option != _lastOption)
             {
-                _lastOption = option; _lastLayout = "";
+                _lastOption = option;
                 Plugin.Instance.Log.LogInfo($"Near shadow tiles: option={ShadowBudget.NearTileNames[option]} (applied={_applied}, skipped={_skipped} under the previous option).");
                 _applied = _skipped = 0;
             }
@@ -56,19 +62,24 @@ internal static class ShadowTiles
             var slices = __instance.m_CascadeSlices;
             if (slices == null || count < 2 || count > 4 || count > slices.Length) return;
             int width = __instance.m_RenderTargetWidth, height = __instance.m_RenderTargetHeight;
-            var oldX = new int[count]; var oldY = new int[count]; var oldSize = new int[count];
             for (int i = 0; i < count; i++)
             {
                 ShadowSliceData slice = slices[i];
-                oldX[i] = slice.offsetX; oldY[i] = slice.offsetY; oldSize[i] = slice.resolution;
+                OldX[i] = slice.offsetX; OldY[i] = slice.offsetY; OldSize[i] = slice.resolution;
             }
-            int stock = oldSize[0];
-            LiveNearTile = stock;
+            int stock = OldSize[0];
+            LiveCap = 8192;
             // Only rewrite a freshly extracted stock layout, so the change can never compound.
-            if (!ShadowBudget.IsStockLayout(count, stock, oldX, oldY, oldSize)) { _skipped++; return; }
-            if (!ShadowBudget.PlanTiles(option, count, stock, width, height, out var size, out var newX, out var newY)) return;
+            if (!ShadowBudget.IsStockLayout(count, stock, OldX, OldY, OldSize)) { _skipped++; return; }
+            if (option != _planOption || count != _planCount || stock != _planStock || width != _planW || height != _planH)
+            {
+                _planOption = option; _planCount = count; _planStock = stock; _planW = width; _planH = height;
+                _planOk = ShadowBudget.PlanTiles(option, count, stock, width, height, out _planSize, out _planX, out _planY);
+                if (_planOk) Plugin.Instance.Log.LogInfo($"Near shadow tiles: atlas {width}x{height}, stock tile {stock} -> {string.Join("/", _planSize)}.");
+            }
+            if (!_planOk) return;
+            var size = _planSize; var newX = _planX; var newY = _planY;
             // Build every slice before writing any, so a failure cannot leave overlapping tiles.
-            var updated = new ShadowSliceData[count];
             for (int i = 0; i < count; i++)
             {
                 ShadowSliceData slice = slices[i];
@@ -81,14 +92,25 @@ internal static class ShadowTiles
                 t.m02 = scale * (t.m02 - fromX * t.m32) + toX * t.m32; t.m03 = scale * (t.m03 - fromX * t.m33) + toX * t.m33;
                 t.m10 = scale * (t.m10 - fromY * t.m30) + toY * t.m30; t.m11 = scale * (t.m11 - fromY * t.m31) + toY * t.m31;
                 t.m12 = scale * (t.m12 - fromY * t.m32) + toY * t.m32; t.m13 = scale * (t.m13 - fromY * t.m33) + toY * t.m33;
+                if (size[i] != slice.resolution)
+                {
+                    // Re-snap the orthographic projection to the smaller tile's texel grid. A clip-space shift d
+                    // moves atlas UV by d / 2 scaled to the tile; directional cascades have row3 = (0, 0, 0, 1).
+                    Matrix4x4 projection = slice.projectionMatrix, view = slice.viewMatrix;
+                    // Clip-space position of the world origin: rows 0 and 1 of projection * view, column 3.
+                    float originX = projection.m00 * view.m03 + projection.m01 * view.m13 + projection.m02 * view.m23 + projection.m03 * view.m33;
+                    float originY = projection.m10 * view.m03 + projection.m11 * view.m13 + projection.m12 * view.m23 + projection.m13 * view.m33;
+                    float dx = ShadowBudget.TexelSnap(originX, size[i]), dy = ShadowBudget.TexelSnap(originY, size[i]);
+                    projection.m03 += dx; projection.m13 += dy;
+                    slice.projectionMatrix = projection;
+                    t.m03 += .5f * dx * size[i] / width; t.m13 += .5f * dy * size[i] / height;
+                }
                 slice.shadowTransform = t; slice.offsetX = newX[i]; slice.offsetY = newY[i]; slice.resolution = size[i];
-                updated[i] = slice;
+                Updated[i] = slice;
             }
-            for (int i = 0; i < count; i++) slices[i] = updated[i];
+            for (int i = 0; i < count; i++) slices[i] = Updated[i];
             _applied++;
-            LiveNearTile = size[0];
-            string layout = $"atlas {width}x{height}, stock tile {stock} -> {string.Join("/", size)}";
-            if (layout != _lastLayout) { _lastLayout = layout; Plugin.Instance.Log.LogInfo("Near shadow tiles: " + layout + "."); }
+            LiveCap = ShadowBudget.NearCap(option);
             _failures = 0;
         }
         catch (Exception error)

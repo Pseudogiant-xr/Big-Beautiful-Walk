@@ -78,6 +78,8 @@ internal static class AdvancedGraphics
     private static ConfigFile _config = null!;
     private static UniversalRenderPipelineAsset? _asset;
     private static Camera? _camera;
+    // The gameplay camera the panel settled on, for features that need one when the upscaler is not running.
+    internal static Camera? GameCamera => _camera != null ? _camera : null;
     private static int _quality = -1;
     private static float _lampFloor = float.NaN;
     private static readonly Dictionary<IntPtr, float> StockDistances = new();
@@ -341,15 +343,15 @@ internal static class AdvancedGraphics
         Add(Page.Shadows, "CachePriorityUpdates", "Priority cache updates/frame", "How many urgent lamp-shadow changes can refresh each frame. Higher reacts sooner but adds rendering work.", 0, 128,
             () => _asset!.additionalLightsShadowCachingMaxPriorityUpdatesPerFrame, v => _asset!.additionalLightsShadowCachingMaxPriorityUpdatesPerFrame = (int)v, Owner.Pipeline, Kind.Integer);
         var nearTiles = Add(Page.Shadows, "NearTiles", "Near shadow tiles", "Draws the two nearest sun-shadow zones on smaller tiles. 4K / 4K / 8K / 8K is recommended: much faster at sunrise and sunset, slightly softer shadows within 100 m. Each size is a cap.", 2048, 8192,
-            () => ShadowTiles.LiveNearTile > 0 ? ShadowTiles.LiveNearTile : 8192, _ => { }, Owner.Module, Kind.Choice, "px",
+            () => ShadowTiles.LiveCap, _ => { }, Owner.Module, Kind.Choice, "px",
             new float[] { 8192, 4096, 2048 }, ShadowBudget.NearTileNames, initialOverride: true, initialValue: 4096);
         ShadowTiles.Option = () => nearTiles.Override.Value ? ShadowBudget.NearTilesFromCap(nearTiles.Value.Value) : 0;
         var lamps = Add(Page.Shadows, "LampTimeOfDay", "Lamp shadows follow time of day", "By day lamps cast shadows within the game's own Ultra range; after sunset the range grows to the night range. Disabled: lamps use the main shadow distance.", 0, 1,
             () => LampShadows.Active ? 1 : 0, _ => { }, Owner.Module, Kind.Toggle, initialOverride: true, initialValue: 1);
         var lampNight = Add(Page.Shadows, "LampNightRange", "Night lamp-shadow range", "How far lamp shadows reach after dark. Follows the main shadow distance unless set; never below the game's Ultra range.", 1, 2000,
-            () => LampNightDefault(), _ => { }, Owner.Module, unit: "m");
+            () => float.IsFinite(LampShadows.CurrentNight) ? LampShadows.CurrentNight : LampNightDefault(), _ => { }, Owner.Module, unit: "m");
         var lampAngle = Add(Page.Shadows, "LampNightAngle", "Night range sun angle", "How far below the horizon the sun must be for lamps to reach the night range. The range grows smoothly from sunset to this angle.", -12, -1,
-            () => -4, _ => { }, Owner.Module, unit: "°", initialValue: -4);
+            () => float.IsFinite(LampShadows.CurrentAngle) ? LampShadows.CurrentAngle : -4, _ => { }, Owner.Module, unit: "°", initialValue: -4);
         LampShadows.Enabled = () => lamps.Override.Value && lamps.Value.Value > .5f;
         LampShadows.Floor = LampFloor;
         LampShadows.MainDistance = () => _asset != null ? _asset.shadowDistance : float.NaN;
@@ -767,7 +769,8 @@ internal static class AdvancedGraphics
         bool custom = GUI.Toggle(new Rect(2, y + 5, 23, 25), setting.Override.Value, "");
         if (custom != setting.Override.Value)
         {
-            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation) setting.Value.Value = setting.Current;
+            // Vegetation and module settings keep their chosen value; the apply loop never marks them applied.
+            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation && setting.Owner != Owner.Module) setting.Value.Value = setting.Current;
             setting.Override.Value = custom; MarkDirty();
         }
         GUI.Label(new Rect(30, y + 1, 258, 27), setting.Label, _label);

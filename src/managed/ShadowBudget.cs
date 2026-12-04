@@ -63,6 +63,20 @@ internal static class ShadowBudget
         return true;
     }
 
+    // Largest tile each option allows for the nearest cascade, for the panel's live readout.
+    internal static int NearCap(int option) => NearTileCaps[ClampNearTiles(option)][0];
+
+    // Stable-fit snapping keeps the world origin on a texel boundary of the shadow tile, so static shadow
+    // edges do not crawl as the camera moves. The engine snaps to the stock tile; a smaller tile needs the
+    // coarser grid. Returns the clip-space shift that puts this origin coordinate on the grid of a tile
+    // of the given size (one texel is 2 / size in clip space); it is at most half a texel.
+    internal static float TexelSnap(float originClip, int size)
+    {
+        if (!float.IsFinite(originClip) || size <= 0) return 0;
+        double texels = originClip * (size / 2.0);
+        return (float)((Math.Round(texels) - texels) * (2.0 / size));
+    }
+
     // Lamp-shadow range at a given sun altitude. Daylight and an unknown altitude hold the floor; the
     // range grows with a smoothstep as the sun drops from the horizon to the night angle.
     internal static float LampRange(double sunAltitude, float floor, float night, float nightAngle)

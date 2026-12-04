@@ -81,11 +81,11 @@ The engine uses one shadow distance for the sun and for every lamp. At Extreme's
 
 - While the sun is up, lamps cast shadows within the game's own highest-preset range (100 m, read from the game's quality settings).
 - After sunset the range grows smoothly to **Night lamp-shadow range**, reached when the sun is **Night range sun angle** below the horizon (default −4°). The night range follows the main shadow distance unless you set it, and is never below the day range.
-- A lamp's shadow fades out over a band beyond the range. Lamps turn on gradually, nearest first, so a whole village does not switch on in one frame.
+- A lamp's shadow fades out over a band beyond the range. Lit lamps regain their shadows gradually, nearest first, so a whole village does not switch on in one frame. A lamp the game switches on brings its shadow with its light.
 
 The game's own lamp settings are followed: a lamp's shadow type and strength are restored whenever the option is turned off, the main distance drops to the day range, or the game closes. Turn the option off to give every lamp the main shadow distance again.
 
-The Shadows page shows the current lamp range and how many lamps cast shadows.
+The Shadows page shows the current lamp range and how many lit lamps are inside it or held off.
 
 ### Vegetation
 

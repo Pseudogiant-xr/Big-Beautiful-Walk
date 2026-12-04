@@ -25,7 +25,7 @@ internal static class LampShadows
         internal LightShadows Original, Written;
         internal float OriginalStrength, WrittenStrength;
         internal float Factor = 1, Target = 1, Distance;
-        internal bool Allowed = true, InFading;
+        internal bool Allowed = true, InFading, Released;
         internal int Adopted;
         internal double AdoptedSince;
     }
@@ -48,6 +48,7 @@ internal static class LampShadows
     private static readonly List<int> Dead = new();
     private static int _passIndex = -1;
     private static float _passFloor, _passNight;
+    private static int _passLitCasting, _passLitHeld, _passUnlit;
     internal static Func<bool> Enabled = () => false;
     internal static Func<float> Floor = () => float.NaN;
     internal static Func<float> MainDistance = () => float.NaN;
@@ -67,6 +68,9 @@ internal static class LampShadows
     private static string _lastState = "";
     internal static string Status { get; private set; } = "Waiting for the world.";
     internal static float CurrentRange => _range;
+    // Night range and angle as the last sweep used them, after clamping; NaN before the first sweep.
+    internal static float CurrentNight { get; private set; } = float.NaN;
+    internal static float CurrentAngle { get; private set; } = float.NaN;
     internal static bool Active => _active;
 
     internal static void Initialize()
@@ -137,7 +141,8 @@ internal static class LampShadows
             return;
         }
         if (!_active) { _active = true; _nextScan = _nextSweep = 0; Log($"started: floor={floor:0.#} m, main distance={main:0.#} m"); }
-        var camera = Plugin.RenderingCamera != null ? Plugin.RenderingCamera : Camera.main;
+        // The upscaler's camera when it runs, otherwise the gameplay camera Home settled on.
+        var camera = Plugin.RenderingCamera != null ? Plugin.RenderingCamera : AdvancedGraphics.GameCamera != null ? AdvancedGraphics.GameCamera : Camera.main;
         if (_scanItems != null) ContinueScan();
         else if (camera != null && (now >= _nextScan || _rescan)) { _nextScan = now + ScanInterval; _rescan = false; BeginScan(); }
         if (camera != null && (_passIndex >= 0 || now >= _nextSweep))
@@ -153,9 +158,14 @@ internal static class LampShadows
         for (int i = Fading.Count - 1; i >= 0; i--)
         {
             var lamp = Fading[i];
-            if (lamp.Light == null) { lamp.InFading = false; Fading.RemoveAt(i); continue; }
+            var light = lamp.Light;
+            if (lamp.Released || light == null) { lamp.InFading = false; Fading.RemoveAt(i); continue; }
+            // Follow a game write made since the last frame before writing the next fade step.
+            var shadows = light.shadows;
+            float strength = light.shadowStrength;
+            if (Observe(lamp, shadows, strength, now)) { lamp.InFading = false; Fading.RemoveAt(i); continue; }
             lamp.Factor = ShadowBudget.Step(lamp.Factor, lamp.Allowed ? lamp.Target : 0, delta, RampSeconds);
-            Apply(lamp, lamp.Light.shadows, lamp.Light.shadowStrength);
+            Apply(lamp, shadows, strength);
             if (lamp.Factor == (lamp.Allowed ? lamp.Target : 0)) { lamp.InFading = false; Fading.RemoveAt(i); }
         }
     }
@@ -218,7 +228,11 @@ internal static class LampShadows
         float night = NightRange();
         _passFloor = floor;
         _passNight = night = Mathf.Clamp(float.IsFinite(night) ? night : main, floor, main);
-        _range = ShadowBudget.LampRange(_altitude, floor, night, NightAngle());
+        float angle = NightAngle();
+        CurrentNight = night;
+        CurrentAngle = float.IsFinite(angle) ? Mathf.Clamp(angle, -30f, -.5f) : -4f;
+        _range = ShadowBudget.LampRange(_altitude, floor, night, angle);
+        _passLitCasting = _passLitHeld = _passUnlit = 0;
         Waking.Clear(); Dead.Clear(); Pass.Clear();
         Pass.AddRange(Lamps.Values);
         _passIndex = 0;
@@ -231,18 +245,21 @@ internal static class LampShadows
         {
             var lamp = Pass[_passIndex];
             var light = lamp.Light;
-            if (light == null) { Dead.Add(lamp.Id); continue; }
+            if (lamp.Released || light == null) { Dead.Add(lamp.Id); continue; }
             var shadows = light.shadows;
             float strength = light.shadowStrength;
-            Observe(lamp, shadows, strength, now);
-            if (Contested.Contains(lamp.Id)) { Dead.Add(lamp.Id); continue; }
+            if (Observe(lamp, shadows, strength, now)) { Dead.Add(lamp.Id); continue; }
             lamp.Distance = Vector3.Distance(lamp.Transform.position, eye);
             lamp.Target = lamp.Original == LightShadows.None ? 0 : ShadowBudget.LampTarget(lamp.Distance, _range);
-            // A visible lamp whose shadow is off waits for a turn to come back on, nearest first. Lamps the
-            // game has switched off draw nothing, so they need no turn.
-            if (lamp.Factor <= 0 && lamp.Target > 0 && light.isActiveAndEnabled) { lamp.Allowed = false; Waking.Add(lamp); }
+            bool lit = light.isActiveAndEnabled;
+            // A lit lamp whose shadow is off waits for a turn to come back on, nearest first. A lamp the game
+            // has switched off draws nothing; when the game switches it on, its shadow arrives with its light.
+            if (lamp.Factor <= 0 && lamp.Target > 0 && lit) { lamp.Allowed = false; Waking.Add(lamp); }
             else lamp.Allowed = true;
             Queue(lamp, shadows, strength);
+            if (!lit) _passUnlit++;
+            else if (lamp.Target > 0 && lamp.Original != LightShadows.None) _passLitCasting++;
+            else _passLitHeld++;
         }
         if (_passIndex < Pass.Count) return;
         _passIndex = -1;
@@ -255,7 +272,7 @@ internal static class LampShadows
             for (int i = 0; i < Waking.Count && i < EnablesPerSweep; i++)
             {
                 var lamp = Waking[i];
-                if (lamp.Light == null) continue;
+                if (lamp.Released || lamp.Light == null) continue;
                 lamp.Allowed = true;
                 Queue(lamp, lamp.Light.shadows, lamp.Light.shadowStrength);
             }
@@ -273,11 +290,11 @@ internal static class LampShadows
 
     // A value that differs from the last one written here was written by the game: adopt it as the
     // lamp's own value. A lamp the game keeps rewriting is released rather than fought.
-    private static void Observe(Lamp lamp, LightShadows currentShadows, float currentStrength, double now)
+    // Returns true when the lamp has just been released; the caller stops touching it.
+    private static bool Observe(Lamp lamp, LightShadows currentShadows, float currentStrength, double now)
     {
-        var light = lamp.Light;
         bool shadows = currentShadows != lamp.Written, strength = Mathf.Abs(currentStrength - lamp.WrittenStrength) > 1e-4f;
-        if (!shadows && !strength) return;
+        if (!shadows && !strength) return false;
         _external++;
         if (shadows) lamp.Original = currentShadows;
         if (strength) lamp.OriginalStrength = currentStrength;
@@ -285,11 +302,14 @@ internal static class LampShadows
         if (now - lamp.AdoptedSince > 60) { lamp.AdoptedSince = now; lamp.Adopted = 0; }
         if (++lamp.Adopted >= ContestedLimit)
         {
-            Restore(lamp);
+            // The game's own values were just adopted, so the light already holds them: leave it alone from now on.
+            lamp.Released = true;
             Contested.Add(lamp.Id);
             Log($"released lamp {lamp.Light.name}: the game rewrote its shadow settings {lamp.Adopted} times in a minute");
+            return true;
         }
-        else if (_external <= 20) Log($"followed a game write on {lamp.Light.name}: shadows={currentShadows}, strength={currentStrength:0.###}");
+        if (_external <= 20) Log($"followed a game write on {lamp.Light.name}: shadows={currentShadows}, strength={currentStrength:0.###}");
+        return false;
     }
 
     // currentShadows and currentStrength are the light's values as last read; only changed values are written.
@@ -306,7 +326,8 @@ internal static class LampShadows
     private static void Restore(Lamp lamp)
     {
         var light = lamp.Light;
-        if (light == null) return;
+        // A released lamp already holds the game's own values and is no longer written here.
+        if (lamp.Released || light == null) return;
         if (light.shadows == lamp.Written && light.shadows != lamp.Original) light.shadows = lamp.Original;
         if (Mathf.Abs(light.shadowStrength - lamp.WrittenStrength) <= 1e-4f && light.shadowStrength != lamp.OriginalStrength)
             light.shadowStrength = lamp.OriginalStrength;
@@ -315,10 +336,9 @@ internal static class LampShadows
 
     private static void Report(double now, float floor, float night)
     {
-        int casting = 0, off = 0;
-        foreach (var lamp in Lamps.Values) { if (lamp.Factor > 0 && lamp.Original != LightShadows.None) casting++; else off++; }
-        Status = $"Range {_range:0} m (sun {(double.IsFinite(_altitude) ? _altitude.ToString("0.#", CultureInfo.InvariantCulture) + "°" : "unknown")}): {casting} lamps cast shadows, {off} held off.";
-        string state = $"range={_range:0} floor={floor:0.#} night={night:0} casting={casting} off={off} tracked={Lamps.Count}";
+        int casting = _passLitCasting, held = _passLitHeld, unlit = _passUnlit;
+        Status = $"Range {_range:0} m (sun {(double.IsFinite(_altitude) ? _altitude.ToString("0.#", CultureInfo.InvariantCulture) + "°" : "unknown")}): {casting} lit lamps in range, {held} held off, {unlit} unlit.";
+        string state = $"range={_range:0} floor={floor:0.#} night={night:0} lit-in-range={casting} lit-held-off={held} unlit={unlit} tracked={Lamps.Count}";
         // Changes are logged at most every 5 s; Diagnostics adds a heartbeat with the sky sources every 60 s.
         bool periodic = Plugin.Diagnostics.Value && now >= _nextReport;
         if (!periodic && (state == _lastState || now < _nextChange)) return;
@@ -360,12 +380,21 @@ internal static class LampShadows
 
     private static void AfterLightQuality(HouseLight __instance)
     {
-        if (--_hookDepth > 0 || Lamps.Count == 0) return;
+        if (--_hookDepth > 0 || !_active) return;
         try
         {
             var light = __instance.lightComponent;
-            if (light == null || !Lamps.TryGetValue(light.GetInstanceID(), out var lamp)) return;
-            Recapture(lamp);
+            if (light == null) return;
+            int id = light.GetInstanceID();
+            if (Lamps.TryGetValue(id, out var lamp)) { Recapture(lamp); return; }
+            // A light the scan skipped may have just been given a shadow: track it now.
+            Ignored.Remove(id);
+            if (Contested.Contains(id)) return;
+            var type = light.type;
+            if ((type != LightType.Point && type != LightType.Spot) || light.shadows == LightShadows.None) return;
+            lamp = new Lamp { Light = light, Transform = light.transform, Id = id };
+            Capture(lamp);
+            Lamps.Add(id, lamp);
         }
         catch (Exception error) { Log("light-quality postfix failed: " + error.Message); }
     }
@@ -380,14 +409,15 @@ internal static class LampShadows
     private static void AfterManagerQuality(int __0)
     {
         if (--_hookDepth > 0) return;
+        // Shadows may have been switched on for lights the scan skipped.
+        Ignored.Clear();
+        _rescan = true;
         if (Lamps.Count == 0) { Log($"game light quality {__0} applied"); return; }
         try
         {
             int changed = 0;
             foreach (var lamp in Lamps.Values) if (lamp.Light != null && Recapture(lamp)) changed++;
             Log($"game light quality {__0} applied; {changed} of {Lamps.Count} lamps changed their own shadow values");
-            Ignored.Clear();
-            _rescan = true;
         }
         catch (Exception error) { Log("quality postfix failed: " + error.Message); }
     }
@@ -396,6 +426,7 @@ internal static class LampShadows
     private static bool Recapture(Lamp lamp)
     {
         var light = lamp.Light;
+        if (lamp.Released || light == null) return false;
         bool changed = light.shadows != lamp.Original || Mathf.Abs(light.shadowStrength - lamp.OriginalStrength) > 1e-4f;
         if (changed) _gameRewrites++;
         Capture(lamp);
@@ -410,7 +441,7 @@ internal static class LampShadows
         {
             try
             {
-                if (lamp.Light == null) continue;
+                if (lamp.Released || lamp.Light == null) continue;
                 bool differs = lamp.Light.shadows != lamp.Original || Mathf.Abs(lamp.Light.shadowStrength - lamp.OriginalStrength) > 1e-4f;
                 Restore(lamp);
                 if (differs) restored++;
@@ -420,7 +451,7 @@ internal static class LampShadows
         Log($"stopped ({reason}); restored {restored} of {Lamps.Count} lamps to their own shadow values");
         Lamps.Clear(); Fading.Clear(); Waking.Clear(); Contested.Clear(); Pass.Clear(); Dead.Clear(); Ignored.Clear();
         _scanItems = null; _rescan = false; _passIndex = -1;
-        _active = false; _range = float.NaN; _lastState = "";
+        _active = false; _range = CurrentNight = CurrentAngle = float.NaN; _lastState = "";
     }
 
     internal static void Shutdown()
@@ -432,5 +463,9 @@ internal static class LampShadows
     }
 
     // Disable path for the fault guard: put every lamp back but keep the hooks harmless.
-    internal static void Stop() { if (_active || Lamps.Count > 0) Release("disabled after repeated failures"); }
+    internal static void Stop()
+    {
+        if (_active || Lamps.Count > 0) Release("disabled after repeated failures");
+        Status = "Stopped after repeated errors; lamps use the main shadow distance until restart.";
+    }
 }
