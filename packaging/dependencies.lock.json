@@ -975,7 +975,7 @@
       "Required": false,
       "Feature": "nr",
       "SourceUrl": "https://github.com/RankFTW/rhi-repo/releases/tag/dlssnr-310.9.16",
-      "LicenseUrl": "https://github.com/Pseudogiant-xr/Big-Beautiful-Walk/blob/v0.8.7-alpha/docs/licenses/RHI-Neural-Rendering-NOTICE.md"
+      "LicenseUrl": "https://github.com/Pseudogiant-xr/Big-Beautiful-Walk/blob/v0.8.8-alpha/docs/licenses/RHI-Neural-Rendering-NOTICE.md"
     },
     {
       "Id": "streamline_fg",

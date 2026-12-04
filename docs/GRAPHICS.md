@@ -65,6 +65,28 @@ The experimental 16384 main atlas only appears if your GPU reports a large enoug
 
 Going from an 8192 atlas to 16384 takes four times the atlas memory. A single 16-bit, 16384-square depth surface is about 512 MiB. The real GPU allocation and the cost per frame have not been measured. The engine accepting the setting does not tell you what the GPU actually allocates.
 
+### Near shadow tiles
+
+**Shadows → Near shadow tiles** gives the two nearest sun-shadow cascades smaller tiles inside the same atlas. With Extreme's splits these cover roughly the first 25 m and the next 75 m. At low sun those two tiles carry most of the shadow-drawing cost.
+
+- **8K / 8K / 8K / 8K** is the engine's own layout.
+- **4K / 4K / 8K / 8K** is the default. Shadows within about 100 m are slightly softer.
+- **2K / 4K / 8K / 8K** is faster still, with softer shadows within 25 m.
+
+Each size is a cap: a tile is never made larger, so on atlases below 16384 only tiles above the cap shrink. Shadow distance, cascade splits, atlas size and culling are unchanged. Untick the override to return to the engine's layout.
+
+### Lamp shadows and time of day
+
+The engine uses one shadow distance for the sun and for every lamp. At Extreme's 2 km, every lamp in range drew its own shadow maps, vegetation included, even in daylight. **Shadows → Lamp shadows follow time of day** is on by default:
+
+- While the sun is up, lamps cast shadows within the game's own highest-preset range (100 m, read from the game's quality settings).
+- After sunset the range grows smoothly to **Night lamp-shadow range**, reached when the sun is **Night range sun angle** below the horizon (default −4°). The night range follows the main shadow distance unless you set it, and is never below the day range.
+- A lamp's shadow fades out over a band beyond the range. Lit lamps regain their shadows gradually, nearest first, so a whole village does not switch on in one frame. A lamp the game switches on brings its shadow with its light.
+
+The game's own lamp settings are followed: a lamp's shadow type and strength are restored whenever the option is turned off, the main distance drops to the day range, or the game closes. Turn the option off to give every lamp the main shadow distance again.
+
+The Shadows page shows the current lamp range and how many lit lamps are inside it or held off.
+
 ### Vegetation
 
 Vegetation shadows cannot reach further than the main light's shadow distance.

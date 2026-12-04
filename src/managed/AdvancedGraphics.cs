@@ -16,7 +16,8 @@ internal static class AdvancedGraphics
     private enum Page { Overview, Upscaling, FrameGen, Neural, Geometry, Shadows, Vegetation, Terrain, Textures, Credits, Tools }
     private static readonly string[] TabNames = { "Overview", "Upscaling", "Frame Gen", "Neural", "Geometry", "Shadows", "Vegetation", "Terrain", "Textures" };
     private enum Kind { Number, Integer, Toggle, Choice }
-    private enum Owner { Global, Pipeline, Camera, Terrain, Vegetation }
+    // Module settings are applied by their own subsystem (vegetation, near tiles, lamp shadows), not by this loop.
+    private enum Owner { Global, Pipeline, Camera, Terrain, Vegetation, Module }
     private sealed class Setting
     {
         internal string Key = "", Label = "", Help = "", Unit = "";
@@ -77,7 +78,11 @@ internal static class AdvancedGraphics
     private static ConfigFile _config = null!;
     private static UniversalRenderPipelineAsset? _asset;
     private static Camera? _camera;
+    // The gameplay camera the panel settled on, for features that need one when the upscaler is not running.
+    internal static Camera? GameCamera => _camera != null ? _camera : null;
     private static int _quality = -1;
+    private static float _lampFloor = float.NaN;
+    private static readonly Dictionary<IntPtr, float> StockDistances = new();
     private static bool _ready, _visible, _dirty, _guiFailed, _fileLogFailed;
     // A read-only or locked .cfg must not be rewritten every frame; the Save profile button still tries at once.
     private static readonly RetryBackoff SaveRetry = new(5, 120);
@@ -170,7 +175,7 @@ internal static class AdvancedGraphics
                     else setting.Restore();
                 }
                 ValidateSplits();
-                _asset = asset; _quality = quality;
+                _asset = asset; _quality = quality; _lampFloor = float.NaN;
                 if (!_ready) Register();
                 Log($"pipeline={asset.name}, quality={quality}, LOD bias={QualitySettings.lodBias:F2}, shadow distance={asset.shadowDistance:F1}, cascades={asset.shadowCascadeCount}, atlas={asset.mainLightShadowmapResolution}, conservative culling={asset.conservativeEnclosingSphere}, sphere iterations={asset.numIterationsEnclosingSphere}");
             }
@@ -201,6 +206,9 @@ internal static class AdvancedGraphics
             }
             foreach (var setting in Settings)
             {
+                // Module settings are read by their own features. An override that is on holds a chosen value,
+                // so re-ticking it later must keep that value rather than copy the live one.
+                if (setting.Owner == Owner.Module) { if (setting.Override.Value) setting.EverApplied = true; continue; }
                 if (!setting.Available || setting.Owner == Owner.Terrain || setting.Owner == Owner.Vegetation) continue;
                 if (setting.Owner == Owner.Camera && _camera == null) continue;
                 if (!setting.Override.Value || !(setting.Applicable?.Invoke() ?? true)) { setting.Restore(); continue; }
@@ -337,6 +345,21 @@ internal static class AdvancedGraphics
             () => _asset!.additionalLightsShadowCachingMaxUpdatesPerFrame, v => _asset!.additionalLightsShadowCachingMaxUpdatesPerFrame = (int)v, Owner.Pipeline, Kind.Integer);
         Add(Page.Shadows, "CachePriorityUpdates", "Priority cache updates/frame", "How many urgent lamp-shadow changes can refresh each frame. Higher reacts sooner but adds rendering work.", 0, 128,
             () => _asset!.additionalLightsShadowCachingMaxPriorityUpdatesPerFrame, v => _asset!.additionalLightsShadowCachingMaxPriorityUpdatesPerFrame = (int)v, Owner.Pipeline, Kind.Integer);
+        var nearTiles = Add(Page.Shadows, "NearTiles", "Near shadow tiles", "Draws the two nearest sun-shadow zones on smaller tiles. 4K / 4K / 8K / 8K is recommended: much faster at sunrise and sunset, slightly softer shadows within 100 m. Each size is a cap.", 2048, 8192,
+            () => ShadowTiles.LiveCap, _ => { }, Owner.Module, Kind.Choice, "px",
+            new float[] { 8192, 4096, 2048 }, ShadowBudget.NearTileNames, initialOverride: true, initialValue: 4096);
+        ShadowTiles.Option = () => nearTiles.Override.Value ? ShadowBudget.NearTilesFromCap(nearTiles.Value.Value) : 0;
+        var lamps = Add(Page.Shadows, "LampTimeOfDay", "Lamp shadows follow time of day", "By day lamps cast shadows within the game's own Ultra range; after sunset the range grows to the night range. Disabled: lamps use the main shadow distance.", 0, 1,
+            () => LampShadows.Active ? 1 : 0, _ => { }, Owner.Module, Kind.Toggle, initialOverride: true, initialValue: 1);
+        var lampNight = Add(Page.Shadows, "LampNightRange", "Night lamp-shadow range", "How far lamp shadows reach after dark. Follows the main shadow distance unless set; never below the game's Ultra range.", 1, 2000,
+            () => float.IsFinite(LampShadows.CurrentNight) ? LampShadows.CurrentNight : LampNightDefault(), _ => { }, Owner.Module, unit: "m");
+        var lampAngle = Add(Page.Shadows, "LampNightAngle", "Night range sun angle", "How far below the horizon the sun must be for lamps to reach the night range. The range grows smoothly from sunset to this angle.", -12, -1,
+            () => float.IsFinite(LampShadows.CurrentAngle) ? LampShadows.CurrentAngle : -4, _ => { }, Owner.Module, unit: "°", initialValue: -4);
+        LampShadows.Enabled = () => lamps.Override.Value && lamps.Value.Value > .5f;
+        LampShadows.Floor = LampFloor;
+        LampShadows.MainDistance = () => _asset != null ? _asset.shadowDistance : float.NaN;
+        LampShadows.NightRange = () => lampNight.Override.Value ? lampNight.Value.Value : float.NaN;
+        LampShadows.NightAngle = () => lampAngle.Override.Value ? lampAngle.Value.Value : -4;
         var vegetation = Add(Page.Vegetation, "ShadowDistance", "Vegetation shadow distance", "How far trees and plants cast shadows. The main Shadow distance must also reach that far; longer ranges can slow rendering.", 1, 20000,
             () => VegetationShadows.CurrentDistance, _ => { }, Owner.Vegetation, unit: "m", initialValue: Settings.Find(s => s.Page == Page.Shadows && s.Key == "Distance")!.Value.Value);
         var vegetationFade = Add(Page.Vegetation, "FadeWidth", "Vegetation shadow fade band", "Makes tree and plant shadows fade away smoothly over this distance. Needs the vegetation distance override.", 1, 500,
@@ -365,6 +388,51 @@ internal static class AdvancedGraphics
         AddTerrain("TreeLodBias", "Terrain tree LOD bias", "Keeps supported terrain trees detailed farther away. Higher values can reduce frame rate.", .25f, 8, t => t.treeLODBiasMultiplier, (t, v) => t.treeLODBiasMultiplier = v, 1, unit: "×");
         AddTerrain("FullTreeLimit", "Full-detail tree limit", "Maximum number of supported terrain trees drawn at full detail. Higher can look better but draw more geometry.", 0, 10000, t => t.treeMaximumFullLODCount, (t, v) => t.treeMaximumFullLODCount = (int)v, 50, Kind.Integer);
         _ready = true; Log($"registered {Settings.Count} controls; initial shadow range={Settings.Find(s => s.Key == "Distance")!.Value.Value:F1}m");
+    }
+
+    // Lamp shadows never reach less far than the game's own highest preset. Each quality level's asset is
+    // read once, at first sight; the active asset's distance may already be overridden by then, so its
+    // captured original stands in for it.
+    private static float LampFloor()
+    {
+        if (!_ready || _asset == null) return float.NaN;
+        if (float.IsFinite(_lampFloor)) return _lampFloor;
+        var distance = Settings.Find(s => s.Page == Page.Shadows && s.Key == "Distance");
+        IntPtr active = _asset.Pointer;
+        float Stock(UniversalRenderPipelineAsset asset)
+        {
+            if (!StockDistances.TryGetValue(asset.Pointer, out float value))
+            {
+                value = asset.Pointer == active && distance != null && distance.Captured ? distance.Original : asset.shadowDistance;
+                StockDistances[asset.Pointer] = value;
+            }
+            return value;
+        }
+        float best = float.NaN;
+        var report = new System.Text.StringBuilder();
+        var names = QualitySettings.names;
+        for (int i = 0; i < QualitySettings.count; i++)
+        {
+            var asset = QualitySettings.GetRenderPipelineAssetAt(i)?.TryCast<UniversalRenderPipelineAsset>();
+            if (asset == null) continue;
+            float value = Stock(asset);
+            report.Append($" {i} '{(names != null && i < names.Length ? names[i] : "?")}'={value:0.#}");
+            if (float.IsFinite(value) && value > 0 && !(value <= best)) best = value;
+        }
+        if (!float.IsFinite(best))
+        {
+            best = Stock(_asset);
+            report.Append(" (no per-level assets; using the active asset)");
+        }
+        _lampFloor = best;
+        Log($"lamp shadow floor={best:0.#} m; stock shadow distance by quality level:{report}");
+        return best;
+    }
+
+    private static float LampNightDefault()
+    {
+        float floor = LampFloor(), main = _asset != null ? _asset.shadowDistance : float.NaN;
+        return float.IsFinite(floor) && float.IsFinite(main) ? Mathf.Max(floor, main) : main;
     }
 
     private static void AddTerrain(string key, string label, string help, float min, float max,
@@ -609,7 +677,7 @@ internal static class AdvancedGraphics
             MenuTheme.Fill(new Rect(x + 25, y + 169, 900, 1), MenuTheme.Raised);
             MenuTheme.DrawBorder(new Rect(frameX, frameY, 1200, 1000));
             GUI.color = Color.white;
-            GUI.Label(new Rect(x + 25, y + 18, 790, 38), "Big Beautiful Walk 0.8.7", _title);
+            GUI.Label(new Rect(x + 25, y + 18, 790, 38), "Big Beautiful Walk 0.8.8", _title);
             GUI.Label(new Rect(x + 25, y + 57, 870, 28), BridgeSettings.Recognized
                 ? "Home closes this panel  •  F10 opens extra upscaler controls"
                 : "Home closes this panel  •  More upscalers are available through Setup", _label);
@@ -642,7 +710,7 @@ internal static class AdvancedGraphics
                     _page == Page.Terrain ? $"Supported terrain areas: {terrainCount}. These controls only affect ground and plants that use Unity Terrain." :
                     _page == Page.Geometry ? "Choose how detailed objects stay as you walk away. Only objects that support these controls will change." :
                     _page == Page.Textures ? $"Textures are the surface images on objects. On-demand texture loading is {(QualitySettings.streamingMipmapsActive ? "on" : "off")} in this game profile." :
-                    $"Range: {_asset!.shadowDistance:F0} m  •  Cascades: {_asset.shadowCascadeCount}  •  Atlas setting: {_asset.mainLightShadowmapResolution}px";
+                    $"Range: {_asset!.shadowDistance:F0} m  •  Cascades: {_asset.shadowCascadeCount}  •  Atlas setting: {_asset.mainLightShadowmapResolution}px  •  Lamps: {LampShadows.Status}";
                 GUI.Label(new Rect(x + 25, y + 181, 900, 40), note, _small);
                 bool vegetationPage = _page == Page.Vegetation;
                 if (vegetationPage)
@@ -704,7 +772,14 @@ internal static class AdvancedGraphics
         bool custom = GUI.Toggle(new Rect(2, y + 5, 23, 25), setting.Override.Value, "");
         if (custom != setting.Override.Value)
         {
-            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation) setting.Value.Value = setting.Current;
+            // Vegetation settings and module switches keep their chosen value. A module number that has not
+            // held a value this session starts from its live value, then keeps whatever the player sets.
+            bool moduleSwitch = setting.Owner == Owner.Module && setting.Kind != Kind.Number;
+            if (custom && !setting.EverApplied && setting.Owner != Owner.Vegetation && !moduleSwitch)
+            {
+                setting.Value.Value = setting.Current;
+                if (setting.Owner == Owner.Module) setting.EverApplied = true;
+            }
             setting.Override.Value = custom; MarkDirty();
         }
         GUI.Label(new Rect(30, y + 1, 258, 27), setting.Label, _label);
